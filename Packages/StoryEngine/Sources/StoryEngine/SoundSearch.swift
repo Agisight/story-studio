@@ -148,6 +148,12 @@ public struct SoundSearchOutcome: Sendable {
     public var usedQuery: String?
     /// Problems per source (no key, too many searches), shown under the results.
     public var notes: [String] = []
+
+    public init(results: [SoundResult] = [], usedQuery: String? = nil, notes: [String] = []) {
+        self.results = results
+        self.usedQuery = usedQuery
+        self.notes = notes
+    }
 }
 
 /// Searches Freesound and Openverse kindly: answers are remembered, a source that said "too many
