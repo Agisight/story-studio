@@ -129,6 +129,26 @@ public struct SceneSticker: Identifiable, Equatable, Sendable {
         self.keys = keys.sorted { $0.time < $1.time }
     }
 
+    /// The point a ready-made motion starts from: the first one or, when the emoji isn't in the picture yet
+    /// at its first point (it pops in, fades in or flies in), its visible point nearest to the middle of the scene.
+    public var resting: StickerKey {
+        func isShown(_ key: StickerKey) -> Bool {
+            key.size > 0.001 && key.opacity > 0.001
+                && (0...1).contains(key.position.x) && (0...1).contains(key.position.y)
+        }
+        if isShown(keys[0]) { return keys[0] }
+        return keys.filter(isShown).min { abs($0.time - 0.5) < abs($1.time - 0.5) } ?? keys[0]
+    }
+
+    /// The emoji at `progress`, or as it rests while it is barely there (popping in, faded, off screen):
+    /// "twice as big" and "move it here" are about the emoji the user has in mind.
+    public func settledValue(at progress: Double) -> StickerKey {
+        let now = value(at: progress), resting = resting
+        let isSettled = now.size >= resting.size / 2 && now.opacity >= resting.opacity / 2
+            && (0...1).contains(now.position.x) && (0...1).contains(now.position.y)
+        return isSettled ? now : resting
+    }
+
     private func with(_ key: StickerKey, time: Double) -> StickerKey {
         var key = key
         key.time = time
@@ -148,7 +168,7 @@ public struct SceneSticker: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Ready-made animations. They start from where the emoji is now (its first point) and replace its points.
+/// Ready-made animations. They start from where the emoji rests (its first visible point) and replace its points.
 public enum StickerPreset: String, CaseIterable, Identifiable, Sendable {
     case still, popIn, bounce, floatAcross, spin, fadeInOut
 
@@ -166,7 +186,7 @@ public enum StickerPreset: String, CaseIterable, Identifiable, Sendable {
     }
 
     public func apply(to sticker: inout SceneSticker) {
-        let base = sticker.keys[0]
+        let base = sticker.resting
         let p = base.position, s = base.size
         func key(_ t: Double, x: Double? = nil, y: Double? = nil, size: Double? = nil,
                  rotation: Double = 0, opacity: Double = 1) -> StickerKey {

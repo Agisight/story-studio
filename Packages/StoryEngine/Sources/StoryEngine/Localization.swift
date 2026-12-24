@@ -16,6 +16,26 @@ public struct StoryLanguage: Identifiable, Hashable, Sendable {
     /// "German", "Japanese": the UI is in English.
     public var name: String { Locale(identifier: "en").localizedString(forIdentifier: code) ?? code }
 
+    /// A language the way an agent or a person names it: "de", "German", "немецкий", "zh".
+    public init?(spoken name: String) {
+        let word = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let english = Locale(identifier: "en"), local = Locale.current
+        let match = Self.common.first { language in
+            language.code.lowercased() == word || language.name.lowercased() == word
+                || local.localizedString(forIdentifier: language.code)?.lowercased() == word
+        } ?? Self.common.first {
+            // "de-DE" is German; "zh" alone is the simplified Chinese on the list.
+            $0.code.lowercased().split(separator: "-")[0] == word.split(separator: "-").first ?? ""
+        }
+        if let match {
+            self = match
+        } else if (2...3).contains(word.count), english.localizedString(forLanguageCode: word) != nil {
+            self.init(code: word)
+        } else {
+            return nil
+        }
+    }
+
     /// Languages offered in the app; Apple Translate and the system voices cover all of them.
     public static let common: [StoryLanguage] = [
         "en", "ru", "de", "fr", "es", "it", "pt", "ja", "ko", "zh-Hans", "ar", "hi", "tr", "uk",
