@@ -63,6 +63,9 @@ final class StudioModel {
                                                queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.prepareToQuit() }
         }
+        #if DEBUG
+        MemoryProbe.startIfAsked(self) { await ModelMemory.shared.unloadAll() }
+        #endif
     }
 
     func prepareToQuit() {
