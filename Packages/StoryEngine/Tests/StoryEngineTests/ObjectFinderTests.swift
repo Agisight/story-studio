@@ -37,6 +37,10 @@ final class ObjectFinderTests: XCTestCase {
         XCTAssertEqual(labels("animal", "mammal", "ungulates", "zebra", less: [("sky", 0.41), ("grass", 0.1)]),
                        ["zebra", "ungulates", "mammal", "animal", "sky"])
         XCTAssertEqual(labels("animal", "bird", less: [("grass", 0.5)]), ["bird", "animal", "grass"])
+        // Words that only Vision's vocabulary has as classes: "brass music", "berry", "automobile".
+        XCTAssertEqual(labels("brass music", "music", "musical instrument", "trumpet").first, "trumpet")
+        XCTAssertEqual(labels("berry", "food", "fruit", "strawberry").first, "strawberry")
+        XCTAssertEqual(labels("automobile", "bus", "machine", "vehicle").first, "bus")
         XCTAssertEqual(FoundObject.labels(from: [("cat", 0.2)]), [])
     }
 

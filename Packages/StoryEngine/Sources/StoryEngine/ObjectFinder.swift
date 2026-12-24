@@ -21,14 +21,15 @@ public struct FoundObject: Equatable, Sendable {
 
     /// General words of Vision's vocabulary, the most general first.
     private static let general = [
-        "outdoor", "land", "material", "structure", "machine", "conveyance", "container", "housewares", "recreation",
-        "food", "plant", "animal", "people", "music", "art", "decoration", "liquid", "clothing", "furniture",
+        "outdoor", "land", "material", "wood processed", "structure", "machine", "conveyance", "container", "housewares",
+        "recreation", "food", "plant", "animal", "people", "music", "art", "decoration", "liquid", "clothing", "furniture",
         "mammal", "arthropods", "mollusk", "reptile", "fish", "bird", "insect", "arachnid", "ungulates", "raptor",
         "canine", "feline", "adult cat", "rodent", "marsupial", "cetacean", "foliage", "flower", "tree",
-        "fruit", "vegetable", "meat", "seafood", "baked goods", "dessert", "drink", "vehicle", "engine vehicle",
-        "watercraft", "aircraft", "building", "sport", "sports equipment", "games", "musical instrument",
-        "string instrument", "wind instrument", "appliance", "consumer electronics", "tool", "utensil", "tableware",
-        "cookware", "footwear", "headgear", "seat", "toy", "water body", "water", "sky"
+        "fruit", "berry", "citrus fruit", "vegetable", "meat", "seafood", "baked goods", "dessert", "frozen dessert", "drink",
+        "vehicle", "engine vehicle", "automobile", "watercraft", "aircraft", "building", "sport", "sports equipment",
+        "ballgames", "games", "musical instrument", "string instrument", "brass music", "woodwind", "appliance",
+        "consumer electronics", "computer", "timepiece", "tool", "utensil", "tableware", "cookware", "footwear", "headgear",
+        "seat", "toy", "water body", "water", "sky"
     ]
 }
 
