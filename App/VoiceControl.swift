@@ -49,6 +49,8 @@ final class VoiceControl {
     private(set) var liveSince: Date?
     private(set) var selection: EditSelection?
     private(set) var isFinding = false
+    /// The selected part drawn for the preview.
+    private(set) var selectionOverlay: CGImage?
     private var edits: [Edit] = []
     private var undone: [Edit] = []
 
@@ -199,7 +201,10 @@ final class VoiceControl {
 
     private func carryOut(_ phrase: String) async throws {
         heard = phrase
-        if let command = EditCommand.quick(phrase), let context = makeContext() {
+        // "Сделай красным" with a part selected needs no agent.
+        await finding?.value
+        let quick = EditCommand.quick(phrase) ?? (currentSelection?.mask != nil ? EditCommand.quickPaint(phrase) : nil)
+        if let command = quick, let context = makeContext() {
             (changes, problems) = await perform([command], context: context, title: phrase)
             return
         }
@@ -335,6 +340,9 @@ final class VoiceControl {
         case .translate(let name):
             return try await translate(into: name, edit: &edit)
 
+        case .recolor(let colour):
+            return try await recolor(to: colour, context: context, edit: &edit)
+
         default:
             guard let result = try editor.apply(command) else { return "" }
             change(&edit) {
@@ -425,6 +433,37 @@ final class VoiceControl {
         return "\(language.name) is shown"
     }
 
+    /// Repaints the selected part on this Mac and shows the result as a new variant of the scene's picture.
+    private func recolor(to colour: PaintColor, context: EditContext, edit: inout Edit) async throws -> String {
+        guard let selection = context.currentSelection, let mask = selection.mask else { throw EditError.noPart }
+        guard let project = model.project,
+              let index = project.scenes.firstIndex(where: { $0.id == selection.sceneID }) else { throw EditError.sceneGone }
+        let source = project.scenes[index].imageURL
+        let name = colour.name.lowercased().filter { $0.isLetter || $0.isNumber }
+        let destination = project.folderURL.appendingPathComponent("Generated", isDirectory: true)
+            .appendingPathComponent(String(format: "scene-%02d-%@-%d.png", index + 1, name, Int(Date().timeIntervalSince1970)))
+        report("Repainting…")
+        try await Task.detached(priority: .userInitiated) {
+            try Recolorer.recolor(fileAt: source, part: mask, to: colour, writingTo: destination)
+        }.value
+        try Task.checkCancellation()
+        change(&edit) {
+            guard var state = model.editState, state.project.folderURL == project.folderURL,
+                  let current = state.project.scenes.firstIndex(where: { $0.id == selection.sceneID }) else { return }
+            var scene = state.project.scenes[current]
+            // The picture before stays as the first variant, to go back to by hand.
+            if scene.variants.isEmpty, !scene.isPlaceholder { scene.variants.append(scene.imageURL) }
+            scene.variants.append(destination)
+            scene.imageURL = destination
+            scene.isPlaceholder = false
+            state.project.scenes[current] = scene
+            model.editState = state
+        }
+        show(.scene(index))
+        let what = selection.labels.first.map { "\($0) " } ?? ""
+        return "Scene \(index + 1): \(what)repainted \(colour.name)"
+    }
+
     // MARK: Undo
 
     var undoTitle: String? { edits.last?.title }
@@ -469,6 +508,16 @@ final class VoiceControl {
                       width: area.width / part.width, height: area.height / part.height)
     }
 
+    /// The outline of the selected part, and where the whole picture lies on the preview (0…1 of the frame
+    /// from the bottom-left, larger than the frame when the camera is close).
+    var highlightOutline: (image: CGImage, picture: CGRect)? {
+        guard let selectionOverlay, let index = model.currentSceneIndex,
+              let scene = model.project?.scenes[safe: index], selection?.sceneID == scene.id,
+              let part = visiblePart(ofScene: index) else { return nil }
+        return (selectionOverlay, CGRect(x: -part.minX / part.width, y: -part.minY / part.height,
+                                         width: 1 / part.width, height: 1 / part.height))
+    }
+
     /// "fox", "🦊", or "This place" when Vision has no word for it.
     var selectionTitle: String? {
         guard let selection, highlight != nil else { return nil }
@@ -480,6 +529,7 @@ final class VoiceControl {
         finding?.cancel()
         isFinding = false
         selection = nil
+        selectionOverlay = nil
         model.selectedStickerID = nil
     }
 
@@ -494,7 +544,9 @@ final class VoiceControl {
             selection = EditSelection(sceneID: scene.id, emojiID: sticker.id, frame: CGRect(origin: point, size: .zero))
             return
         }
-        find(EditSelection(sceneID: scene.id, frame: CGRect(origin: point, size: .zero)), scene: index)
+        // Shift-click adds a part: a cloak cut in two by a strap.
+        let adds = NSEvent.modifierFlags.contains(.shift)
+        find(EditSelection(sceneID: scene.id, frame: CGRect(origin: point, size: .zero)), scene: index, adding: adds)
     }
 
     /// A frame drawn on the preview around something.
@@ -505,24 +557,35 @@ final class VoiceControl {
     }
 
     /// Finds what is at the selected place in the scene's picture, with Vision.
-    private func find(_ wanted: EditSelection, scene index: Int) {
+    private func find(_ wanted: EditSelection, scene index: Int, adding: Bool = false) {
         finding?.cancel()
         model.selectedStickerID = nil
+        let previous = selection?.sceneID == wanted.sceneID ? selection?.mask : nil
+        let previousLabels = selection?.labels ?? []
         selection = wanted
+        if !adding { selectionOverlay = nil }
         guard let part = visiblePart(ofScene: index), let image = model.prepared[safe: index]?.image else { return }
         let frame = wanted.frame
         let place = CGRect(x: part.minX + frame.minX * part.width, y: part.minY + frame.minY * part.height,
                            width: frame.width * part.width, height: frame.height * part.height)
         isFinding = true
         finding = Task {
-            let found = place.isEmpty
-                ? await finder.object(at: place.origin, in: image,
-                                      reach: CGSize(width: part.width * 0.3, height: part.height * 0.3))
+            var found = place.isEmpty
+                ? await finder.part(at: place.origin, in: image, selected: adding ? nil : previous)
                 : await finder.object(in: place, of: image)
+            if adding, let previous, let mask = found.mask {
+                let both = previous.union(mask)
+                found = FoundObject(area: both.bounds ?? found.area,
+                                    labels: previousLabels.isEmpty ? found.labels : previousLabels, mask: both)
+            }
+            let mask = found.mask
+            let overlay = await Task.detached { mask?.overlay() }.value
             guard !Task.isCancelled else { return }
             isFinding = false
             selection?.area = found.area
             selection?.labels = found.labels
+            selection?.mask = found.mask
+            selectionOverlay = overlay
         }
     }
 

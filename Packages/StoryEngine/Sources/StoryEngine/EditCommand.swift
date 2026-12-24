@@ -73,6 +73,8 @@ public enum EditCommand: Equatable, Sendable {
     case removeSound(EditScope)
     /// Adds a language to the story (translated on this Mac) and shows it.
     case translate(String)
+    /// Repaints what is selected in the picture, keeping its folds and shadows. The new picture is a new variant.
+    case recolor(PaintColor)
     case show(scene: Int)
     case play
     case stop
@@ -153,6 +155,9 @@ public enum EditError: LocalizedError, Equatable {
     case firstSceneTransition
     case noSound
     case nothingFound(String)
+    case noPart
+    case unknownColour(String)
+    case pictureUnreadable
 
     public var errorDescription: String? {
         switch self {
@@ -167,6 +172,9 @@ public enum EditError: LocalizedError, Equatable {
         case .firstSceneTransition: "The first scene has no transition: nothing comes before it."
         case .noSound: "There is no sound to change here."
         case .nothingFound(let query): "No free sound was found for “\(query)”."
+        case .noPart: "Click the part of the picture to repaint first, for example the cloak."
+        case .unknownColour(let name): "“\(name)” isn't a colour the app knows."
+        case .pictureUnreadable: "The scene's picture couldn't be read or saved."
         }
     }
 }
@@ -224,6 +232,10 @@ extension EditCommand {
         case "translate", "showlanguage":
             guard let language = fields["language"]?.string, !language.isEmpty else { return nil }
             self = .translate(language)
+        case "recolor", "recolour", "paint", "color", "colour", "repaint":
+            guard let name = (fields["color"] ?? fields["colour"] ?? fields["to"])?.string,
+                  let colour = PaintColor(spoken: name) else { return nil }
+            self = .recolor(colour)
         case "show", "goto", "go":
             guard let scene else { return nil }
             self = .show(scene: scene)
@@ -237,6 +249,27 @@ extension EditCommand {
     /// "add_emoji", "Add Emoji" and "add-emoji" are the same word.
     static func simplified(_ name: String) -> String {
         name.lowercased().filter(\.isLetter)
+    }
+
+    /// "Сделай красным", "make it blue", "в зелёный": a short phrase with a colour in it repaints the selected
+    /// part at once, without a language model. Longer phrases go to the agent.
+    public static func quickPaint(_ phrase: String) -> EditCommand? {
+        let words = phrase.lowercased().components(separatedBy: CharacterSet.letters.inverted).filter { !$0.isEmpty }
+        guard (1...5).contains(words.count) else { return nil }
+        let filler: Set<String> = [
+            "сделай", "сделать", "сделайте", "перекрась", "перекрасить", "покрась", "покрасить", "раскрась", "закрась",
+            "в", "его", "её", "ее", "это", "эту", "этот", "пусть", "будет", "станет", "цвет", "цвета", "пожалуйста",
+            "make", "it", "this", "paint", "color", "colour", "recolor", "recolour", "turn", "to", "please", "the",
+            "тёмно", "темно", "dark", "light",
+        ]
+        let rest = words.filter { !filler.contains($0) }
+        guard rest.count == 1 else { return nil }
+        // "dark red", "тёмно-синий" stay together.
+        let shade = words.first { ["тёмно", "темно"].contains($0) }.map { _ in "тёмно" }
+            ?? words.first { ["dark", "light"].contains($0) }.map { $0 + " " }
+        let name = (shade ?? "") + rest[0]
+        guard let colour = PaintColor(spoken: name) ?? PaintColor(spoken: rest[0]) else { return nil }
+        return .recolor(colour)
     }
 
     /// Commands that need no language model: the whole phrase is one of these words, so "undo" is instant

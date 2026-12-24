@@ -175,7 +175,12 @@ final class StudioModel {
         }
         set {
             guard let state = newValue, state.project.folderURL == project?.folderURL else { return }
+            // A voice edit or its undo can switch a scene to another picture (a repainted one, or back).
+            let changedPictures = state.project.scenes.filter { scene in
+                project?.scenes.first { $0.id == scene.id }.map { $0.imageURL != scene.imageURL } ?? false
+            }
             project = state.project
+            for scene in changedPictures { reloadPicture(of: scene) }
             if settings.transition != state.transition { settings.transition = state.transition }
             if previewLanguage != state.shownLanguage { previewLanguage = state.shownLanguage }
             invalidatePreview()
@@ -803,6 +808,22 @@ final class StudioModel {
             return
         }
         addVariant(url, toScene: scene.id, select: true)
+    }
+
+    /// Prepares a scene's picture again after it was switched to another file.
+    private func reloadPicture(of scene: StoryScene) {
+        let id = scene.id, url = scene.imageURL
+        Task {
+            do {
+                let ready = try await StoryRenderer.prepareScene(scene)
+                guard let current = self.index(of: id), current < prepared.count,
+                      project?.scenes[current].imageURL == url else { return }
+                withAnimation(.smooth) { prepared[current] = ready }
+                invalidatePreview()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 
     func selectVariant(_ url: URL, forScene index: Int) {

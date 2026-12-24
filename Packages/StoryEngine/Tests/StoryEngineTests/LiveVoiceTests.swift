@@ -33,7 +33,7 @@ final class LiveVoiceTests: XCTestCase {
         let names = try XCTUnwrap(fields?["do"]?["enum"]?.array?.compactMap(\.string))
         for name in names {
             let edit: JSONValue = ["do": .string(name), "scene": 1, "text": "a", "move": "in", "style": "cut", "query": "rain",
-                                   "volume": 1, "language": "de", "emoji": "🦊"]
+                                   "volume": 1, "language": "de", "emoji": "🦊", "color": "red"]
             XCTAssertNotNil(EditCommand(edit), name)
         }
         for motion in try XCTUnwrap(fields?["motion"]?["enum"]?.array?.compactMap(\.string)) {

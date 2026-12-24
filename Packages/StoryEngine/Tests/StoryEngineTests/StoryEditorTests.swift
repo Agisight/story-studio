@@ -240,6 +240,31 @@ final class StoryEditorTests: XCTestCase {
         XCTAssertEqual(now.project.scenes[0].stickers.map(\.emoji), ["🦊"])
     }
 
+    func testUndoGoesBackToThePictureBeforeARecolourAndKeepsTheVariant() {
+        let project = story()
+        var painted = project
+        let old = project.scenes[0].imageURL, new = URL(fileURLWithPath: "/tmp/scene-01-red.png")
+        painted.scenes[0].variants = [old, new]
+        painted.scenes[0].imageURL = new
+        let step = StoryEditStep(title: "Red", before: state(project), after: state(painted))
+        XCTAssertFalse(step.isEmpty)
+        var now = state(painted)
+        step.undo(&now)
+        XCTAssertEqual(now.project.scenes[0].imageURL, old)
+        XCTAssertEqual(now.project.scenes[0].variants, [old, new])
+        step.redo(&now)
+        XCTAssertEqual(now.project.scenes[0].imageURL, new)
+    }
+
+    func testTheAgentHearsThatAPartCanBeRecoloured() {
+        let mask = PartMask(width: 2, height: 1, alpha: [255, 0])
+        let context = editor(story(), scene: 0) {
+            EditSelection(sceneID: $0.scenes[0].id, frame: CGRect(x: 0.25, y: 0.5, width: 0, height: 0),
+                          labels: ["cloak"], mask: mask)
+        }.context
+        XCTAssertTrue(context.summary.contains("can be recolored"), context.summary)
+    }
+
     func testUndoBringsBackARemovedEmojiAndItsPlaceInTheList() throws {
         var project = story()
         project.scenes[0].stickers = [SceneSticker(emoji: "🎈"), SceneSticker(emoji: "🌙"), SceneSticker(emoji: "⭐️")]
