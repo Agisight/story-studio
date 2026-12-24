@@ -29,9 +29,14 @@ final class ObjectFinderTests: XCTestCase {
     }
 
     func testTheMostExactWordComesFirst() {
-        XCTAssertEqual(FoundObject.labels(from: [("mammal", 0.96), ("animal", 0.97), ("zebra", 0.93), ("grass", 0.4), ("sky", 0.1)]),
-                       ["zebra", "animal", "mammal", "grass"])
-        XCTAssertEqual(FoundObject.labels(from: [("outdoor", 0.9), ("tree", 0.5)]), ["outdoor", "tree"])
+        func labels(_ words: String..., less: [(String, Float)] = []) -> [String] {
+            FoundObject.labels(from: words.map { ($0, 0.97) } + less.map { (word: $0.0, confidence: $0.1) })
+        }
+        XCTAssertEqual(labels("animal", "canine", "dog", "mammal"), ["dog", "canine", "mammal", "animal"])
+        XCTAssertEqual(labels("animal", "bird", "eagle", "raptor"), ["eagle", "raptor", "bird", "animal"])
+        XCTAssertEqual(labels("animal", "mammal", "ungulates", "zebra", less: [("sky", 0.41), ("grass", 0.1)]),
+                       ["zebra", "ungulates", "mammal", "animal", "sky"])
+        XCTAssertEqual(labels("animal", "bird", less: [("grass", 0.5)]), ["bird", "animal", "grass"])
         XCTAssertEqual(FoundObject.labels(from: [("cat", 0.2)]), [])
     }
 

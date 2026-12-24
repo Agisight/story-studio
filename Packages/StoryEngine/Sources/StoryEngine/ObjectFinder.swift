@@ -9,13 +9,27 @@ public struct FoundObject: Equatable, Sendable {
     /// What Vision sees there, the best name first: "zebra", "animal", "mammal".
     public var labels: [String]
 
-    /// Vision is always a little surer of general words: "animal", then "mammal", then "zebra". So the best name
-    /// is the last of the words it is nearly as sure of as of the first.
+    /// Vision is as sure of every general word as of the exact one, and sorts them by the alphabet: "animal", "canine",
+    /// "dog", "mammal". So among the words it is surest of, the general ones go last.
     static func labels(from words: [(word: String, confidence: Float)]) -> [String] {
         let sure = words.filter { $0.confidence > 0.3 }.sorted { $0.confidence > $1.confidence }
-        guard let first = sure.first, let name = sure.lastIndex(where: { $0.confidence > first.confidence * 0.9 }) else { return [] }
-        return ([sure[name]] + sure[..<name] + sure[(name + 1)...]).prefix(5).map(\.word)
+        guard let first = sure.first else { return [] }
+        let surest = sure.prefix { $0.confidence > first.confidence * 0.9 }.map(\.word)
+        func rank(_ word: String) -> Int { general.firstIndex(of: word) ?? general.count }
+        return Array((surest.sorted { rank($0) > rank($1) } + sure.dropFirst(surest.count).map(\.word)).prefix(5))
     }
+
+    /// General words of Vision's vocabulary, the most general first.
+    private static let general = [
+        "outdoor", "land", "material", "structure", "machine", "conveyance", "container", "housewares", "recreation",
+        "food", "plant", "animal", "people", "music", "art", "decoration", "liquid", "clothing", "furniture",
+        "mammal", "arthropods", "mollusk", "reptile", "fish", "bird", "insect", "arachnid", "ungulates", "raptor",
+        "canine", "feline", "adult cat", "rodent", "marsupial", "cetacean", "foliage", "flower", "tree",
+        "fruit", "vegetable", "meat", "seafood", "baked goods", "dessert", "drink", "vehicle", "engine vehicle",
+        "watercraft", "aircraft", "building", "sport", "sports equipment", "games", "musical instrument",
+        "string instrument", "wind instrument", "appliance", "consumer electronics", "tool", "utensil", "tableware",
+        "cookware", "footwear", "headgear", "seat", "toy", "water body", "water", "sky"
+    ]
 }
 
 /// Which object every pixel belongs to: 0 is the background, 1, 2, 3… are separate objects.
