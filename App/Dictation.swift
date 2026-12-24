@@ -21,6 +21,8 @@ final class Dictation {
     private static let pause = Duration.seconds(1.5)
     /// … or hasn't said anything at all.
     private static let patience = Duration.seconds(10)
+    /// Louder than this (about −35 dB) counts as speech, not as the room.
+    private static let speaking: Float = 0.3
 
     private let microphone = Microphone()
     private var analyzer: SpeechAnalyzer?
@@ -71,9 +73,13 @@ final class Dictation {
         guard !isCancelled else { throw CancellationError() }
         try microphone.start(format: format, onLost: { [weak self] in
             Task { @MainActor in await self?.finish() }
-        }, onSound: { buffer, level in
+        }, onSound: { [weak self] buffer, level in
             sound.yield(AnalyzerInput(buffer: buffer))
-            Task { @MainActor in onLevel(level) }
+            Task { @MainActor in
+                onLevel(level)
+                // Still speaking: the recognizer can be over a second behind the voice.
+                if level > Self.speaking { self?.changed = .now }
+            }
         })
         onText("")
 

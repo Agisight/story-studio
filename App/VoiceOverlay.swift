@@ -250,7 +250,11 @@ struct VoiceBar: View {
     }
 
     private var languageCode: String {
-        let locale = voice.preferences.speechLocales.first ?? .current
+        // The language dictation will really use: the first wanted one it knows, as in Dictation.locale(for:).
+        let wanted = voice.preferences.speechLocales
+        let locale = wanted.first { locale in
+            languages.contains { $0.language.languageCode == locale.language.languageCode }
+        } ?? wanted.first ?? .current
         return (locale.language.languageCode?.identifier ?? "?").uppercased()
     }
 

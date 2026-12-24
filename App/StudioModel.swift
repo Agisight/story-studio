@@ -276,7 +276,8 @@ final class StudioModel {
             // No separate subject (a slide, a landscape): the whole picture moves gently instead.
             prepared[current].subject = ready.subject
             invalidatePreview()
-            showScene(current)
+            // Only while that scene is still on screen: the cut-out can take seconds, and the user may have moved on.
+            if currentSceneIndex == current { showScene(current) }
         }
     }
 
