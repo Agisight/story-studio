@@ -1,0 +1,6 @@
+// Signs the app to run on this Mac. With your own team macOS remembers the microphone and Keychain
+// permissions between builds: put DEVELOPMENT_TEAM and CODE_SIGN_IDENTITY into Local.xcconfig next to
+// this file. Git ignores it, and `xcodegen generate` keeps it.
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_IDENTITY = -
+#include? "Local.xcconfig"

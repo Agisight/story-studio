@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  engine:
+    name: Engine tests (swift test)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift version
+        run: swift --version
+      - name: Build and test StoryEngine
+        working-directory: Packages/StoryEngine
+        run: swift test
+
+  app:
+    name: App build (XcodeGen + xcodebuild)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project
+        run: xcodegen generate
+      - name: Build app
+        run: >
+          xcodebuild build
+          -project StoryStudio.xcodeproj
+          -scheme StoryStudio
+          -configuration Debug
+          -destination 'platform=macOS'
+          -skipMacroValidation
+          -skipPackagePluginValidation
+          CODE_SIGNING_ALLOWED=NO
