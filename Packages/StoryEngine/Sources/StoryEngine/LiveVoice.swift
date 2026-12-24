@@ -269,14 +269,14 @@ public struct LiveConversation: Sendable {
         }
         var fields: [String: JSONValue] = [
             "do": text(["text", "camera", "live", "length", "transition", "add_emoji", "change_emoji", "remove_emoji",
-                        "add_sound", "volume", "remove_sound", "translate", "show", "play", "stop", "undo"]),
+                        "add_sound", "volume", "remove_sound", "translate", "recolor", "show", "play", "stop", "undo"]),
             "scene": ["type": type("integer")],
             "move": text(["in", "out", "selection", "auto"]),
             "on": ["type": type("boolean")],
             "style": text(["crossfade", "fade-black", "push", "cut"]),
             "motion": text(["still", "pop_in", "bounce", "float_across", "spin", "fade"]),
         ]
-        for name in ["text", "language", "id", "emoji", "query"] { fields[name] = ["type": type("string")] }
+        for name in ["text", "language", "id", "emoji", "query", "color"] { fields[name] = ["type": type("string")] }
         for name in ["zoom", "seconds", "x", "y", "dx", "dy", "size", "scale", "rotation", "opacity", "volume"] {
             fields[name] = ["type": type("number")]
         }

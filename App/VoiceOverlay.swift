@@ -30,6 +30,22 @@ struct PointingLayer: View {
                             .background(.regularMaterial, in: Circle())
                             .position(x: rect.minX, y: rect.minY)
                             .opacity(voice.isFinding ? 1 : 0)
+                    } else if let part = voice.highlightOutline {
+                        // The part itself, traced; the name sits at the corner of its bounds.
+                        let picture = CGRect(x: part.picture.minX * size.width, y: (1 - part.picture.maxY) * size.height,
+                                             width: part.picture.width * size.width, height: part.picture.height * size.height)
+                        Image(decorative: part.image, scale: 1)
+                            .resizable()
+                            .interpolation(.high)
+                            .frame(width: picture.width, height: picture.height)
+                            .position(x: picture.midX, y: picture.midY)
+                            .shadow(color: .black.opacity(0.5), radius: 1.5)
+                            .allowsHitTesting(false)
+                        if let title = voice.selectionTitle {
+                            label(title)
+                                .position(x: min(max(rect.minX + 40, 40), size.width - 40), y: max(rect.minY - 12, 12))
+                                .allowsHitTesting(false)
+                        }
                     } else {
                         outline(rect, title: voice.selectionTitle)
                     }
@@ -44,20 +60,21 @@ struct PointingLayer: View {
             .strokeBorder(.yellow, lineWidth: 2)
             .shadow(color: .black.opacity(0.6), radius: 2)
             .overlay(alignment: .topLeading) {
-                if let title {
-                    Text(title)
-                        .font(.caption.bold())
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(.yellow, in: Capsule())
-                        .fixedSize()
-                        .padding(5)
-                }
+                if let title { label(title).padding(5) }
             }
             .frame(width: rect.width, height: rect.height)
             .position(x: rect.midX, y: rect.midY)
             .allowsHitTesting(false)
+    }
+
+    private func label(_ title: String) -> some View {
+        Text(title)
+            .font(.caption.bold())
+            .foregroundStyle(.black)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(.yellow, in: Capsule())
+            .fixedSize()
     }
 
     private func pointing(in size: CGSize) -> some Gesture {
@@ -219,7 +236,7 @@ struct VoiceBar: View {
         return HStack(spacing: 10) {
             Toggle(isOn: $voice.isPointing) { Label("Point", systemImage: "cursorarrow.rays") }
                 .toggleStyle(.button)
-                .help("On: click an object or an emoji, or draw a frame around something, and say “this”. Off: move emoji by hand.")
+                .help("On: click a part of the picture (a cloak, a bag) or an emoji, or draw a frame around something, and say “this”. Click the part again for the whole figure; Shift-click adds another part. Off: move emoji by hand.")
             if let title = voice.selectionTitle {
                 Button { voice.clearSelection() } label: {
                     Label(title, systemImage: "xmark.circle.fill")

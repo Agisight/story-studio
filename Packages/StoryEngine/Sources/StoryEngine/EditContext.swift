@@ -12,13 +12,17 @@ public struct EditSelection: Equatable, Sendable {
     public var area: CGRect?
     /// What Vision sees there: "fox", "animal".
     public var labels: [String]
+    /// The outline of the clicked part (a cloak) or object, in the scene's picture, when it is known.
+    public var mask: PartMask?
 
-    public init(sceneID: UUID, emojiID: UUID? = nil, frame: CGRect, area: CGRect? = nil, labels: [String] = []) {
+    public init(sceneID: UUID, emojiID: UUID? = nil, frame: CGRect, area: CGRect? = nil, labels: [String] = [],
+                mask: PartMask? = nil) {
         self.sceneID = sceneID
         self.emojiID = emojiID
         self.frame = frame
         self.area = area
         self.labels = labels
+        self.mask = mask
     }
 }
 
@@ -113,7 +117,9 @@ public struct EditContext: Sendable {
             return "emoji \(describe(sticker, scene: sceneIndex))"
         }
         let frame = selection.frame
-        var line = "a place in the picture at x \(Self.short(frame.midX)), y \(Self.short(frame.midY))"
+        var line = selection.mask == nil
+            ? "a place in the picture at x \(Self.short(frame.midX)), y \(Self.short(frame.midY))"
+            : "a part of the picture (its outline is known, so it can be recolored) at x \(Self.short(frame.midX)), y \(Self.short(frame.midY))"
         if !selection.labels.isEmpty { line += ", looks like: \(selection.labels.joined(separator: ", "))" }
         return line
     }
@@ -183,6 +189,7 @@ public enum EditPrompt {
         {"do":"volume","volume":0.3} loudness of the scene's sounds, 0 to 1
         {"do":"remove_sound"}
         {"do":"translate","language":"de"} adds a language to the story and shows it
+        {"do":"recolor","color":"red"} repaints the selected part of the picture (clothes, hair, an object), keeping folds and shadows; color is an English name (red, dark red, orange, yellow, gold, green, dark green, light green, teal, blue, light blue, navy, purple, violet, pink, brown, beige, white, gray, black) or a hex code like "#8a2be2"
         {"do":"show","scene":3} go to a scene; {"do":"play"}; {"do":"stop"}; {"do":"undo"} takes back the last change
         """
 
@@ -190,6 +197,7 @@ public enum EditPrompt {
         - "scene" is a scene number. Leave it out for the scene on screen. "scene":0 is the whole story (for transition and sounds).
         - "this", "it", "here" mean what is Selected; if nothing is selected, the scene on screen. A selected place in the picture is made bigger with the camera ("move":"selection"), a selected emoji with "scale".
         - x goes from 0 (left) to 1 (right), y from 0 (bottom) to 1 (top). To put something at the selected place, copy its x and y.
+        - Only "recolor" changes the picture itself, and only what is Selected. The app can't draw new things into a picture, remove them or change their shape: say so. If nothing is selected, ask the user to click the part first.
         - Do only what was asked, with as few edits as possible.
         """
 
@@ -206,6 +214,8 @@ public enum EditPrompt {
         {"say":"Лиса стала больше и прыгает.","edits":[{"do":"change_emoji","id":"e1","scale":1.5,"motion":"bounce"}]}
         Example. Selected: a place in the picture. The user says: zoom in here
         {"say":"The camera now moves in on that spot.","edits":[{"do":"camera","move":"selection"}]}
+        Example. Selected: a part of the picture, looks like: cloak. The user says: перекрась плащ в бордовый
+        {"say":"Плащ теперь бордовый.","edits":[{"do":"recolor","color":"dark red"}]}
         """
 
     /// The user's request together with what is on screen.

@@ -131,7 +131,7 @@ public struct StoryEditor: Sendable {
                 return Change(summary: "Scene \(index + 1): sounds removed")
             }
 
-        case .live, .addSound, .translate, .show, .play, .stop, .undo:
+        case .live, .addSound, .translate, .recolor, .show, .play, .stop, .undo:
             return nil
         }
     }
@@ -315,6 +315,10 @@ public struct StoryEditStep: Sendable {
         }
         shift(&now.stickers, old.stickers, new.stickers)
         shift(&now.sounds, old.sounds, new.sounds)
+        shift(&now.imageURL, old.imageURL, new.imageURL)
+        shift(&now.isPlaceholder, old.isPlaceholder, new.isPlaceholder)
+        // A repainted picture stays among the variants after undo, to pick again by hand.
+        now.variants += new.variants.filter { !now.variants.contains($0) }
     }
 
     /// Changes a value back only while it is still what the edit made of it.
@@ -342,6 +346,7 @@ public struct StoryEditStep: Sendable {
                 a.id == b.id && a.text == b.text && a.duration == b.duration && a.transition == b.transition
                     && a.camera == b.camera && a.framing == b.framing && a.isLive == b.isLive
                     && a.translations == b.translations && a.stickers == b.stickers && a.sounds == b.sounds
+                    && a.imageURL == b.imageURL && a.variants == b.variants
             }
     }
 }

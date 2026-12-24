@@ -8,6 +8,14 @@ public struct FoundObject: Equatable, Sendable {
     public var area: CGRect
     /// What Vision sees there, the best name first: "zebra", "animal", "mammal".
     public var labels: [String]
+    /// The outline of what was found, when it is known: a part such as a cloak, or a whole object.
+    public var mask: PartMask?
+
+    public init(area: CGRect, labels: [String], mask: PartMask? = nil) {
+        self.area = area
+        self.labels = labels
+        self.mask = mask
+    }
 
     /// Vision is as sure of every general word as of the exact one, and sorts them by the alphabet: "animal", "canine",
     /// "dog", "mammal". So among the words it is surest of, the general ones go last.
@@ -40,9 +48,9 @@ struct ObjectMap: Sendable {
     /// Rows from the top.
     let pixels: [UInt8]
 
-    /// Bounds of the object at `point`, or of the nearest one closer than 2% of the width, because
-    /// people click a little beside thin things. Both are 0…1 with the origin at the bottom-left.
-    func bounds(at point: CGPoint) -> CGRect? {
+    /// The object at `point`, or the nearest one closer than 2% of the width, because people click
+    /// a little beside thin things. 0 when there is only background. `point` is 0…1 from the bottom-left.
+    func label(near point: CGPoint) -> UInt8? {
         guard width > 0, height > 0, pixels.count == width * height else { return nil }
         let x = Int(min(max(point.x, 0), 1) * CGFloat(width)), y = Int((1 - min(max(point.y, 0), 1)) * CGFloat(height))
         let reach = max(width / 50, 1)
@@ -56,7 +64,20 @@ struct ObjectMap: Sendable {
                 }
             }
         }
-        guard let label = nearest?.label else { return nil }
+        return nearest?.label ?? 0
+    }
+
+    /// The object exactly under `point`; 0 is the background.
+    func label(at point: CGPoint) -> UInt8? {
+        guard width > 0, height > 0, pixels.count == width * height else { return nil }
+        let x = min(max(Int(point.x * CGFloat(width)), 0), width - 1)
+        let y = min(max(Int((1 - point.y) * CGFloat(height)), 0), height - 1)
+        return pixels[y * width + x]
+    }
+
+    /// Bounds of the object at `point` (see `label(near:)`), 0…1 with the origin at the bottom-left.
+    func bounds(at point: CGPoint) -> CGRect? {
+        guard let label = label(near: point), label != 0 else { return nil }
 
         var minX = width, minY = height, maxX = -1, maxY = -1
         for row in 0..<height {
@@ -84,6 +105,26 @@ public actor ObjectFinder {
         let around = CGRect(x: point.x - reach.width / 2, y: point.y - reach.height / 2,
                             width: reach.width, height: reach.height)
         return object(in: last?.map?.bounds(at: point) ?? around, of: image)
+    }
+
+    /// The part under a click: a cloak rather than the whole hero. When the click is already inside
+    /// `selected`, the whole object instead, so a second click widens the selection.
+    public func part(at point: CGPoint, in image: CGImage, selected: PartMask? = nil) -> FoundObject {
+        if last?.image !== image { last = (image, Self.map(of: image)) }
+        let map = last?.map
+        var mask: PartMask?
+        if let selected, selected.contains(point), let map, let object = PartFinder.object(at: point, objects: map),
+           object != selected {
+            mask = object
+        } else {
+            mask = PartFinder.part(at: point, in: image, objects: map)
+        }
+        // A click that found nothing (a lone pixel) is a place, not a part.
+        if let found = mask, found.coverage < 0.0005 { mask = nil }
+        guard let mask, let area = mask.bounds else {
+            return object(at: point, in: image, reach: CGSize(width: 0.2, height: 0.2))
+        }
+        return FoundObject(area: area, labels: Self.labels(for: area, in: image), mask: mask)
     }
 
     /// The circled `area` as it is, with names for what's in it.
