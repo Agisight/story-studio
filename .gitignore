@@ -7,3 +7,4 @@ DerivedData/
 Packages/StoryEngine/.swiftpm/
 Export/
 .venv/
+Local.xcconfig

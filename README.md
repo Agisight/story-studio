@@ -17,6 +17,14 @@ open StoryStudio.xcodeproj
 Then ⌘R. Open a story folder (⌘O) or drop it onto the window, scrub the preview, press **Export MP4**.
 Videos go to `<story folder>/Export/`.
 
+The app is signed to run on this Mac only, so macOS asks for the microphone and the Keychain again after every
+build. To make it remember, create `Local.xcconfig` next to `project.yml` with your team and run `xcodegen generate`:
+
+```
+DEVELOPMENT_TEAM = ABCDE12345
+CODE_SIGN_IDENTITY = Apple Development
+```
+
 From the terminal, without the app:
 
 ```sh
