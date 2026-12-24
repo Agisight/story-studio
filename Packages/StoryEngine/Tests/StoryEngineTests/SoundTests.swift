@@ -136,6 +136,42 @@ final class SoundTests: XCTestCase {
         XCTAssertEqual(credits.components(separatedBy: "“Tone”").count, 2, "the same sound is credited once")
     }
 
+    func testGeneratedSoundIsSavedAndCredited() throws {
+        let folder = try TestStory.makeFolder(texts: ["Rain falls."])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = GeneratedSound.fileURL(in: folder, prompt: "Rain on a tin roof!", date: Date(timeIntervalSince1970: 7))
+        XCTAssertEqual(file.lastPathComponent, "made-rain-on-a-tin-roof-7.wav")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+        // Two seconds of stereo: a tone on the left, silence on the right, as the model hands it over.
+        let rate = 44_100.0
+        var samples: [Float] = []
+        for i in 0..<Int(rate * 2) {
+            samples += [Float(sin(2 * Double.pi * 440 * Double(i) / rate) * 0.5), 0]
+        }
+        try GeneratedSound.writeWAV(interleaved: samples, channels: 2, sampleRate: rate, to: file)
+        let written = try AVAudioFile(forReading: file)
+        XCTAssertEqual(written.fileFormat.channelCount, 2)
+        XCTAssertEqual(Double(written.length) / rate, 2, accuracy: 0.01)
+        XCTAssertThrowsError(try GeneratedSound.writeWAV(interleaved: [], channels: 2, sampleRate: rate, to: file))
+
+        let sound = GeneratedSound.sceneSound(file: file, prompt: " Rain on a tin roof ", duration: 10, kind: .effect)
+        XCTAssertEqual(sound.credit.title, "Rain on a tin roof")
+        XCTAssertTrue(sound.loops, "a long effect fills the scene")
+        XCTAssertFalse(GeneratedSound.sceneSound(file: file, prompt: "bark", duration: 3, kind: .effect).loops)
+        XCTAssertEqual(sound.credit.license.badge, "AI")
+        XCTAssertFalse(sound.credit.license.needsAttribution)
+
+        var project = try StoryLoader.load(folder: folder)
+        project.scenes[0].sounds = [sound]
+        try StoryLoader.saveManifest(project)
+        let reloaded = try StoryLoader.load(folder: folder)
+        XCTAssertEqual(reloaded.scenes[0].sounds.first?.credit, sound.credit)
+        let credits = try XCTUnwrap(SoundCredits.text(for: reloaded))
+        XCTAssertTrue(credits.contains("Stable Audio 3"))
+        XCTAssertTrue(credits.contains("Stability AI Community License"))
+    }
+
     /// A 440 Hz sine wave as a 16-bit WAV.
     static func writeTone(to url: URL, seconds: Double) throws {
         let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1)!

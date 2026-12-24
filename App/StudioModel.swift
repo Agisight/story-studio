@@ -496,6 +496,7 @@ final class StudioModel {
         if isLocal {
             // The story model keeps about 4 GB; Wan needs it more.
             Task { await storyWriter.unload() }
+            soundGenerator.unload()
             localGenerations.insert(id)
             startMemoryGuard()
         }
@@ -879,6 +880,29 @@ final class StudioModel {
                     errorMessage = "Couldn't download “\(result.credit.title)”: \(error.localizedDescription)"
                 }
             }
+        }
+    }
+
+    /// Makes sounds on this Mac (Stable Audio 3 through MLX).
+    let soundGenerator = SoundGenerator()
+
+    /// Makes a sound from a few words and puts it under the scene (or the story). Returns the error to show.
+    func generateSound(_ prompt: String, duration: Double, kind: SoundKind, for target: SoundTarget) async -> String? {
+        guard let folder = project?.folderURL else { return "Open a story first." }
+        // Wan is far heavier: both on a 16 GB Mac is what restarts it.
+        if !localGenerations.isEmpty, MemoryInfo.isSmallMac {
+            return "A clip is being made on this Mac. Make the sound when it is done, so the Mac keeps enough memory."
+        }
+        do {
+            let sound = try await soundGenerator.make(prompt: prompt, duration: duration, kind: kind, storyFolder: folder)
+            changeSounds(target) { sounds in
+                if case .story = target { sounds = [sound] } else { sounds.append(sound) }
+            }
+            return nil
+        } catch is CancellationError {
+            return nil
+        } catch {
+            return "Couldn't make the sound: \(error.localizedDescription)"
         }
     }
 

@@ -18,6 +18,13 @@ public struct SoundLicense: Codable, Hashable, Sendable {
 
     public static let allowedCodes: Set<String> = ["cc0", "pdm", "by"]
 
+    /// A sound made on this Mac by Stable Audio 3: Stability AI's Community License gives the output to the
+    /// user (free under 1 million dollars of yearly revenue), so it needs no credit like CC BY does.
+    public static let generated = SoundLicense(code: "generated", version: nil,
+                                               url: URL(string: "https://stability.ai/community-license-agreement"))
+
+    public var isGenerated: Bool { code == "generated" }
+
     public var needsAttribution: Bool { code == "by" }
 
     /// "CC0 1.0", "CC BY 4.0", "Public Domain".
@@ -25,6 +32,7 @@ public struct SoundLicense: Codable, Hashable, Sendable {
         switch code {
         case "cc0": "CC0" + (version.map { " \($0)" } ?? "")
         case "pdm": "Public Domain"
+        case "generated": "Stability AI Community License"
         default: "CC BY" + (version.map { " \($0)" } ?? "")
         }
     }
@@ -34,6 +42,7 @@ public struct SoundLicense: Codable, Hashable, Sendable {
         switch code {
         case "cc0": "CC0"
         case "pdm": "PD"
+        case "generated": "AI"
         default: "CC BY"
         }
     }
@@ -109,6 +118,12 @@ public struct SceneSound: Identifiable, Equatable, Sendable {
 
 /// The credits file written next to the videos: every sound with its author and licence.
 public enum SoundCredits {
+    static let generatedNote = """
+        Sounds under the Stability AI Community License were generated on this Mac with Stable Audio 3 \
+        (Stability AI), from the text in quotes.
+
+        """
+
     public static func text(for project: StoryProject) -> String? {
         var seen: Set<String> = []
         var lines: [String] = []
@@ -124,7 +139,7 @@ public enum SoundCredits {
 
             CC BY sounds are used under the Creative Commons Attribution licence: the author is credited above. \
             CC0 and Public Domain sounds need no credit; they are listed to say thanks.
-
+            \(all.contains { $0.credit.license.isGenerated } ? generatedNote : "")
             """
     }
 }

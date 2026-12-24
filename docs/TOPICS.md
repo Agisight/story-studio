@@ -21,7 +21,7 @@ story / pictures
 | **Generated clips** | A picture becomes a clip with Wan 2.2 or LTX-2 on the Mac (MLX), or with Veo or Grok in the cloud. Wan takes LoRA fine-tunes. | [WanVideo], [SceneAnimator], [GeminiVideo] |
 | **Language models on the device** | Gemma 4 (MLX) splits a story into scenes and turns spoken requests into edits. | [StoryWriter], [StoryScript] |
 | **Quantization and memory** | 4-bit Gemma and 8-bit Wan fit a 16 GB Mac: Wan's text encoder is loaded in bfloat16, 11 GB instead of 22, the video is decoded in tiles, and a generation stops when the Mac runs critically low on memory. | [WanVideo], [MemoryGuard] |
-| **Audio** | Narration with system voices, sounds and music from open libraries, one mix in which the music steps back under the voice, credits for every sound. | [Localization], [SoundSearch], [SoundtrackMixer] |
+| **Audio** | Narration with system voices, sounds and music from open libraries, sound effects made on the Mac (Stable Audio 3, MLX), one mix in which the music steps back under the voice, credits for every sound. | [Localization], [SoundSearch], [SoundGenerator], [SoundtrackMixer] |
 | **Localization** | Translation on the device, then a video, subtitles and narration for every language. | [Localization], [LanguagesView] |
 | **Editing by voice** | On-device dictation, a pointer on the preview, a fixed list of commands with undo. The agent can be local or in the cloud; a live conversation is an option. | [Dictation], [EditCommand], [StoryEditor], [EditAgents], [LiveVoice] |
 | **Storage** | A story is a plain folder: pictures, clips, sounds and one readable `scenes.json`. | [StoryLoader], [StoryProject] |
@@ -45,6 +45,7 @@ Fine-tuning and quantizing a language model is the subject of my other project, 
 [SceneAnimator]: ../Packages/StoryEngine/Sources/StoryEngine/SceneAnimator.swift
 [SceneImageGenerator]: ../Packages/StoryEngine/Sources/StoryEngine/SceneImageGenerator.swift
 [SoundSearch]: ../Packages/StoryEngine/Sources/StoryEngine/SoundSearch.swift
+[SoundGenerator]: ../App/SoundGenerator.swift
 [SoundtrackMixer]: ../Packages/StoryEngine/Sources/StoryEngine/SoundtrackMixer.swift
 [StoryEditor]: ../Packages/StoryEngine/Sources/StoryEngine/StoryEditor.swift
 [StoryLoader]: ../Packages/StoryEngine/Sources/StoryEngine/StoryLoader.swift

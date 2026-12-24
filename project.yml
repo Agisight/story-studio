@@ -13,15 +13,23 @@ packages:
   StoryEngine:
     path: Packages/StoryEngine
   # Local language model (story → scenes) through MLX.
+  # 3.33 uses mlx-swift 0.33, the same as mlx-audio-swift below.
   MLXSwiftLM:
     url: https://github.com/ml-explore/mlx-swift-lm
-    exactVersion: 3.32.3
+    exactVersion: 3.33.0
+  MLXSwift:
+    url: https://github.com/ml-explore/mlx-swift
+    minorVersion: 0.33.0
+  # Sound effects made on this Mac (Stable Audio 3 Small).
+  MLXAudio:
+    url: https://github.com/Blaizzy/mlx-audio-swift
+    exactVersion: 0.2.2
   SwiftHuggingFace:
     url: https://github.com/huggingface/swift-huggingface
-    majorVersion: 0.9.0
+    majorVersion: 1.0.1
   SwiftTransformers:
     url: https://github.com/huggingface/swift-transformers
-    majorVersion: 1.3.0
+    majorVersion: 1.4.0
 targets:
   StoryStudio:
     type: application
@@ -44,6 +52,12 @@ targets:
         product: HuggingFace
       - package: SwiftTransformers
         product: Tokenizers
+      - package: MLXSwift
+        product: MLX
+      - package: MLXAudio
+        product: MLXAudioCore
+      - package: MLXAudio
+        product: MLXAudioTTS
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.agisight.storystudio
