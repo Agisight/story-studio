@@ -6,8 +6,16 @@ import Vision
 public struct FoundObject: Equatable, Sendable {
     /// 0…1 of the picture, origin bottom-left.
     public var area: CGRect
-    /// What Vision sees there: "fox", "animal".
+    /// What Vision sees there, the best name first: "zebra", "animal", "mammal".
     public var labels: [String]
+
+    /// Vision is always a little surer of general words: "animal", then "mammal", then "zebra". So the best name
+    /// is the last of the words it is nearly as sure of as of the first.
+    static func labels(from words: [(word: String, confidence: Float)]) -> [String] {
+        let sure = words.filter { $0.confidence > 0.3 }.sorted { $0.confidence > $1.confidence }
+        guard let first = sure.first, let name = sure.lastIndex(where: { $0.confidence > first.confidence * 0.9 }) else { return [] }
+        return ([sure[name]] + sure[..<name] + sure[(name + 1)...]).prefix(5).map(\.word)
+    }
 }
 
 /// Which object every pixel belongs to: 0 is the background, 1, 2, 3… are separate objects.
@@ -93,8 +101,8 @@ public actor ObjectFinder {
         request.regionOfInterest = area
         let handler = VNImageRequestHandler(cgImage: image, orientation: .up, options: [:])
         guard (try? handler.perform([request])) != nil else { return [] }
-        return (request.results ?? []).filter { $0.confidence > 0.3 }
-            .sorted { $0.confidence > $1.confidence }.prefix(3)
-            .map { $0.identifier.replacingOccurrences(of: "_", with: " ") }
+        return FoundObject.labels(from: (request.results ?? []).map {
+            ($0.identifier.replacingOccurrences(of: "_", with: " "), $0.confidence)
+        })
     }
 }

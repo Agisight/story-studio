@@ -97,7 +97,7 @@ struct VoiceBar: View {
     private var voice: VoiceControl { model.voice }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 microphone
                 words
@@ -118,10 +118,13 @@ struct VoiceBar: View {
                     .labelStyle(.iconOnly)
                     .keyboardShortcut(.cancelAction)
             }
-            options
-            answer
+            // While the story plays, the picture matters more.
+            if !model.isPlaying {
+                options
+                answer
+            }
         }
-        .padding(12)
+        .padding(10)
         .frame(width: 540)
         .background {
             RoundedRectangle(cornerRadius: 16)
@@ -172,8 +175,11 @@ struct VoiceBar: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 }
-                TextField("Say or type what to change", text: $typed)
+                // The last request stays visible here instead of taking a line of its own.
+                TextField("Say or type what to change", text: $typed,
+                          prompt: Text(voice.heard.isEmpty ? "Say or type what to change" : "“\(voice.heard)”"))
                     .textFieldStyle(.roundedBorder)
+                    .help(voice.heard)
                     .onSubmit {
                         voice.submit(typed)
                         typed = ""
@@ -182,11 +188,16 @@ struct VoiceBar: View {
         case .listening:
             Text(voice.heard.isEmpty ? "Listening…" : voice.heard)
                 .foregroundStyle(voice.heard.isEmpty ? .secondary : .primary)
+                .lineLimit(2)
+                .truncationMode(.head)
                 .frame(maxWidth: .infinity, alignment: .leading)
         case .preparing(let status), .working(let status):
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text(status).foregroundStyle(.secondary).monospacedDigit().lineLimit(2)
+                VStack(alignment: .leading, spacing: 2) {
+                    if !voice.heard.isEmpty { Text("“\(voice.heard)”").lineLimit(1) }
+                    Text(status).foregroundStyle(.secondary).monospacedDigit().lineLimit(voice.heard.isEmpty ? 2 : 1)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -270,14 +281,16 @@ struct VoiceBar: View {
             }
             .font(.callout)
         }
-        if !isListening, !voice.heard.isEmpty {
-            Text("“\(voice.heard)”").font(.callout).foregroundStyle(.secondary)
-        }
         if !voice.reply.isEmpty {
-            Text(voice.reply).textSelection(.enabled)
+            Text(voice.reply).lineLimit(3).textSelection(.enabled).help(voice.reply)
         }
-        ForEach(Array(voice.changes.enumerated()), id: \.offset) { _, change in
-            Label(change, systemImage: "checkmark").font(.caption).foregroundStyle(.secondary)
+        if !voice.changes.isEmpty {
+            let changes = voice.changes.joined(separator: " · ")
+            Label(changes, systemImage: "checkmark")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .help(changes)
         }
         ForEach(Array(voice.problems.enumerated()), id: \.offset) { _, problem in
             Label(problem, systemImage: "exclamationmark.triangle")

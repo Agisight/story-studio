@@ -28,6 +28,13 @@ final class ObjectFinderTests: XCTestCase {
         XCTAssertNil(map.bounds(at: CGPoint(x: 0.4, y: 0.5)))
     }
 
+    func testTheMostExactWordComesFirst() {
+        XCTAssertEqual(FoundObject.labels(from: [("mammal", 0.96), ("animal", 0.97), ("zebra", 0.93), ("grass", 0.4), ("sky", 0.1)]),
+                       ["zebra", "animal", "mammal", "grass"])
+        XCTAssertEqual(FoundObject.labels(from: [("outdoor", 0.9), ("tree", 0.5)]), ["outdoor", "tree"])
+        XCTAssertEqual(FoundObject.labels(from: [("cat", 0.2)]), [])
+    }
+
     func testClicksOnTheVeryEdgeAreSafe() {
         for x in [0.0, 1.0] { for y in [0.0, 1.0] { _ = map.bounds(at: CGPoint(x: x, y: y)) } }
     }

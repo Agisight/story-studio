@@ -19,7 +19,7 @@ final class Dictation {
 
     /// Stops by itself when the speaker has been silent this long.
     private static let pause = Duration.seconds(1.5)
-    /// … or hasn't said anything at all.
+    /// … or no new word came for this long: nobody speaks, or it's only noise.
     private static let patience = Duration.seconds(10)
     /// Louder than this (about −35 dB) counts as speech, not as the room.
     private static let speaking: Float = 0.3
@@ -28,13 +28,14 @@ final class Dictation {
     private var analyzer: SpeechAnalyzer?
     private var sound: AsyncStream<AnalyzerInput>.Continuation?
     private var isCancelled = false
-    /// What was heard so far, and when it last changed.
+    /// What was heard so far, when it last changed, and when the microphone last heard a voice.
     private var text = ""
     private var changed = ContinuousClock.now
+    private var spoken = ContinuousClock.now
 
     /// The languages dictation knows, those of this Mac's user first.
     static func languages() async -> [Locale] {
-        let preferred = Locale.preferredLanguages.map { Locale(identifier: $0).language.languageCode }
+        let preferred = VoicePreferences.macLocales.map(\.language.languageCode)
         func rank(_ locale: Locale) -> Int { preferred.firstIndex(of: locale.language.languageCode) ?? preferred.count }
         func name(_ locale: Locale) -> String {
             Locale(identifier: "en").localizedString(forIdentifier: locale.identifier) ?? locale.identifier
@@ -61,11 +62,13 @@ final class Dictation {
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
             throw Failure.unavailable
         }
-        let analyzer = SpeechAnalyzer(modules: [transcriber])
+        // The model stays in memory for a while, so the next request is heard without a wait.
+        let analyzer = SpeechAnalyzer(modules: [transcriber], options: .init(priority: .userInitiated, modelRetention: .lingering))
         self.analyzer = analyzer
         let context = AnalysisContext()
         context.contextualStrings[.general] = hints
         try await analyzer.setContext(context)
+        try await analyzer.prepareToAnalyze(in: format)
 
         let (sounds, sound) = AsyncStream<AnalyzerInput>.makeStream()
         self.sound = sound
@@ -78,7 +81,7 @@ final class Dictation {
             Task { @MainActor in
                 onLevel(level)
                 // Still speaking: the recognizer can be over a second behind the voice.
-                if level > Self.speaking { self?.changed = .now }
+                if level > Self.speaking { self?.spoken = .now }
             }
         })
         onText("")
@@ -87,7 +90,8 @@ final class Dictation {
         let watch = Task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(200))
-                if .now - changed > (text.isEmpty ? Self.patience : Self.pause) { return await finish() }
+                let isSilent = !text.isEmpty && .now - max(changed, spoken) > Self.pause
+                if isSilent || .now - changed > Self.patience { return await finish() }
             }
         }
         defer {

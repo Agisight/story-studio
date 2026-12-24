@@ -81,6 +81,16 @@ final class VoicePreferences {
 
     /// The languages to try for speech, best first.
     var speechLocales: [Locale] {
-        speechLocale.isEmpty ? Locale.preferredLanguages.map(Locale.init(identifier:)) : [Locale(identifier: speechLocale)]
+        speechLocale.isEmpty ? Self.macLocales : [Locale(identifier: speechLocale)]
+    }
+
+    /// The Mac's own languages. Dictation doesn't know every language, so each is followed by the main one
+    /// of its region: "tt-RU" by Russian.
+    static var macLocales: [Locale] {
+        Locale.preferredLanguages.flatMap { name -> [Locale] in
+            let locale = Locale(identifier: name)
+            guard let region = locale.region?.identifier else { return [locale] }
+            return [locale, Locale(identifier: Locale.Language(identifier: "und-\(region)").maximalIdentifier)]
+        }
     }
 }

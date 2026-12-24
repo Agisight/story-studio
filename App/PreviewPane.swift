@@ -42,6 +42,8 @@ struct PreviewPane: View {
                     VoiceBar().padding(8)
                 }
             }
+            // The bar can be dragged over the timeline too.
+            .zIndex(1)
 
             StoryTimelineView()
 
