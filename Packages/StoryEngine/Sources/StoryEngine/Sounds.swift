@@ -23,7 +23,12 @@ public struct SoundLicense: Codable, Hashable, Sendable {
     public static let generated = SoundLicense(code: "generated", version: nil,
                                                url: URL(string: "https://stability.ai/community-license-agreement"))
 
-    public var isGenerated: Bool { code == "generated" }
+    /// Music made by Google's Lyria through the Gemini API (paid, with the user's own key). Google doesn't
+    /// claim the output; every track carries an inaudible SynthID watermark.
+    public static let lyria = SoundLicense(code: "lyria", version: nil,
+                                           url: URL(string: "https://ai.google.dev/gemini-api/terms"))
+
+    public var isGenerated: Bool { code == "generated" || code == "lyria" }
 
     public var needsAttribution: Bool { code == "by" }
 
@@ -33,6 +38,7 @@ public struct SoundLicense: Codable, Hashable, Sendable {
         case "cc0": "CC0" + (version.map { " \($0)" } ?? "")
         case "pdm": "Public Domain"
         case "generated": "Stability AI Community License"
+        case "lyria": "Gemini API Terms"
         default: "CC BY" + (version.map { " \($0)" } ?? "")
         }
     }
@@ -42,7 +48,7 @@ public struct SoundLicense: Codable, Hashable, Sendable {
         switch code {
         case "cc0": "CC0"
         case "pdm": "PD"
-        case "generated": "AI"
+        case "generated", "lyria": "AI"
         default: "CC BY"
         }
     }
@@ -123,6 +129,11 @@ public enum SoundCredits {
         (Stability AI), from the text in quotes.
 
         """
+    static let lyriaNote = """
+        Music under the Gemini API Terms was generated with Lyria (Google) from the text in quotes; \
+        it carries Google's SynthID watermark.
+
+        """
 
     public static func text(for project: StoryProject) -> String? {
         var seen: Set<String> = []
@@ -139,7 +150,8 @@ public enum SoundCredits {
 
             CC BY sounds are used under the Creative Commons Attribution licence: the author is credited above. \
             CC0 and Public Domain sounds need no credit; they are listed to say thanks.
-            \(all.contains { $0.credit.license.isGenerated } ? generatedNote : "")
+            \(all.contains { $0.credit.license.code == "generated" } ? generatedNote : "")\
+            \(all.contains { $0.credit.license.code == "lyria" } ? lyriaNote : "")
             """
     }
 }
