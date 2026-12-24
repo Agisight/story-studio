@@ -54,8 +54,9 @@ final class Microphone: @unchecked Sendable {
     }
 
     func stop() {
-        if let observer { NotificationCenter.default.removeObserver(observer) }
-        observer = nil
+        guard let observer else { return }
+        NotificationCenter.default.removeObserver(observer)
+        self.observer = nil
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
     }

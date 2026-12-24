@@ -26,6 +26,9 @@ final class Dictation {
     private var analyzer: SpeechAnalyzer?
     private var sound: AsyncStream<AnalyzerInput>.Continuation?
     private var isCancelled = false
+    /// What was heard so far, and when it last changed.
+    private var text = ""
+    private var changed = ContinuousClock.now
 
     /// The languages dictation knows, those of this Mac's user first.
     static func languages() async -> [Locale] {
@@ -74,13 +77,11 @@ final class Dictation {
         })
         onText("")
 
-        let clock = ContinuousClock()
-        var changed = clock.now
-        var text = ""
+        changed = .now
         let watch = Task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(200))
-                if clock.now - changed > (text.isEmpty ? Self.patience : Self.pause) { return await finish() }
+                if .now - changed > (text.isEmpty ? Self.patience : Self.pause) { return await finish() }
             }
         }
         defer {
@@ -95,7 +96,7 @@ final class Dictation {
             if result.isFinal { finished = heard }
             guard heard != text else { continue }
             text = heard
-            changed = clock.now
+            changed = .now
             onText(text)
         }
         guard !isCancelled else { throw CancellationError() }

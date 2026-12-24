@@ -140,7 +140,8 @@ final class ChatGPTAccount {
 private final class SignInListener: @unchecked Sendable {
     private let queue = DispatchQueue(label: "StoryStudio.sign-in")
     private var listener: NWListener?
-    // Used on `queue` only.
+    // Used on `queue` only, once the listener has started.
+    private var opened: CheckedContinuation<UInt16, Error>?
     private var attempt: ChatGPTSignIn.Attempt?
     private var answered: CheckedContinuation<ChatGPTSignIn.Attempt.Callback, Error>?
 
@@ -152,18 +153,14 @@ private final class SignInListener: @unchecked Sendable {
         self.listener = listener
         listener.newConnectionHandler = { [weak self] connection in self?.accept(connection) }
         return try await withCheckedThrowingContinuation { continuation in
-            var waiting: CheckedContinuation<UInt16, Error>? = continuation
-            listener.stateUpdateHandler = { state in
+            opened = continuation
+            listener.stateUpdateHandler = { [weak self] state in
                 switch state {
-                case .ready:
-                    waiting?.resume(returning: listener.port?.rawValue ?? 0)
-                    waiting = nil
-                case .failed(let error):
-                    waiting?.resume(throwing: error)
-                    waiting = nil
-                default:
-                    break
+                case .ready: self?.opened?.resume(returning: self?.listener?.port?.rawValue ?? 0)
+                case .failed(let error): self?.opened?.resume(throwing: error)
+                default: return
                 }
+                self?.opened = nil
             }
             listener.start(queue: queue)
         }

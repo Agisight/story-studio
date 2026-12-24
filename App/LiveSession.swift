@@ -23,6 +23,10 @@ final class LiveSession {
     private var socket: URLSessionWebSocketTask?
     private var sender: Task<Void, Never>?
     private var isMicrophoneSent = false
+    /// The server is still sending an answer.
+    private var isAnswering = false
+    /// The user has heard enough of this answer: the rest of it isn't played.
+    private var isAnswerStopped = false
 
     /// What happens, for the screen.
     var onEvent: (LiveEvent) -> Void = { _ in }
@@ -53,7 +57,11 @@ final class LiveSession {
                     case .data(let data): String(decoding: data, as: UTF8.self)
                     @unknown default: ""
                     }
-                    for event in conversation.events(from: text) { try await handle(event) }
+                    for event in conversation.events(from: text) {
+                        // What was on its way when the user hung up must not do anything any more.
+                        try Task.checkCancellation()
+                        try await handle(event)
+                    }
                 }
             } catch {
                 try Task.checkCancellation()
@@ -72,9 +80,10 @@ final class LiveSession {
 
     /// The user has heard enough of this answer.
     func stopSpeaking() {
-        guard player.isSpeaking else { return }
+        guard isAnswering || player.isSpeaking else { return }
         player.stop()
-        if let message = conversation.cancelAnswer { Task { try? await send(message) } }
+        isAnswerStopped = isAnswering
+        if isAnswering, let message = conversation.cancelAnswer { Task { try? await send(message) } }
     }
 
     private func handle(_ event: LiveEvent) async throws {
@@ -82,9 +91,13 @@ final class LiveSession {
         case .ready:
             try startMicrophone()
         case .voice(let sound):
-            try player.play(sound)
+            isAnswering = true
+            if !isAnswerStopped { try player.play(sound) }
         case .interrupted:
             player.stop()
+            answerEnded()
+        case .turnEnded:
+            answerEnded()
         case .calls(let calls):
             var results: [(call: LiveCall, result: JSONValue)] = []
             for call in calls { results.append((call, await onCall(call))) }
@@ -93,6 +106,11 @@ final class LiveSession {
             break
         }
         onEvent(event)
+    }
+
+    private func answerEnded() {
+        isAnswering = false
+        isAnswerStopped = false
     }
 
     private func startMicrophone() throws {

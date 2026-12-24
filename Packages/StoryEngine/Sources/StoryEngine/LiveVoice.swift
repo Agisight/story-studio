@@ -195,6 +195,8 @@ public struct LiveConversation: Sendable {
         case "response.output_audio_transcript.delta", "response.output_text.delta":
             return event["delta"]?.string.map { [.said($0)] } ?? []
         case "response.done":
+            // The user spoke over the answer or stopped it: a call in it may be cut in half.
+            if event["response"]?["status"]?.string == "cancelled" { return [.turnEnded] }
             // Calls are taken from the finished answer: results may be sent only after it.
             let calls = (event["response"]?["output"]?.array ?? []).compactMap { item -> LiveCall? in
                 guard item["type"]?.string == "function_call", let id = item["call_id"]?.string,

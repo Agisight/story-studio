@@ -53,6 +53,11 @@ final class LiveVoiceTests: XCTestCase {
             {"type":"response.done","response":{"status":"completed","output":[{"type":"function_call","call_id":"c1",
              "name":"edit_story","arguments":"{\\"edits\\":[{\\"do\\":\\"play\\"}]}"}]}}
             """), [.calls([LiveCall(id: "c1", name: "edit_story", arguments: ["edits": [["do": "play"]]])])])
+        // An answer the user stopped may hold half a call.
+        XCTAssertEqual(openAI.events(from: """
+            {"type":"response.done","response":{"status":"cancelled","output":[{"type":"function_call","call_id":"c1",
+             "name":"edit_story","arguments":"{\\"edits\\":[{"}]}}
+            """), [.turnEnded])
         XCTAssertEqual(openAI.events(from: #"{"type":"error","error":{"code":"response_cancel_not_active","message":"x"}}"#), [])
         XCTAssertEqual(openAI.events(from: #"{"type":"error","error":{"message":"No credits"}}"#), [.problem("No credits")])
     }

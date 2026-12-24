@@ -105,9 +105,16 @@ final class VoiceControl {
     func cancel() {
         task?.cancel()
         task = nil
+        waitingForDownload = nil
+        rest()
+    }
+
+    private func rest() {
         phase = .idle
         level = 0
-        waitingForDownload = nil
+        finishListening = nil
+        live = nil
+        liveSince = nil
     }
 
     func submit(_ text: String) {
@@ -140,8 +147,7 @@ final class VoiceControl {
                 if !(error is CancellationError) { self.problems.append(error.localizedDescription) }
             }
             guard !Task.isCancelled else { return }
-            self.phase = .idle
-            self.level = 0
+            self.rest()
         }
     }
 
@@ -160,7 +166,6 @@ final class VoiceControl {
             }
             let dictation = Dictation()
             voice.finishListening = { await dictation.finish() }
-            defer { voice.finishListening = nil }
             let phrase = try await withTaskCancellationHandler {
                 try await dictation.listen(in: locale, hints: voice.hints) { status in
                     voice.phase = .preparing(status)
@@ -556,15 +561,13 @@ final class VoiceControl {
             let session = LiveSession(conversation: LiveConversation(provider: provider, model: voice.preferences.liveModel))
             voice.live = session
             session.onEvent = { [weak voice] in voice?.receive($0) }
-            session.onLevel = { [weak voice] in voice?.level = $0 }
+            session.onLevel = { [weak voice] level in
+                if voice?.isLive == true { voice?.level = level }
+            }
             session.onCall = { [weak voice] in await voice?.answer($0) ?? .null }
             voice.lastLiveActivity = Date()
             let watch = Task { [weak voice] in await voice?.watchLive(session) }
-            defer {
-                watch.cancel()
-                voice.live = nil
-                voice.liveSince = nil
-            }
+            defer { watch.cancel() }
             try await session.run(apiKey: key, story: context.summary)
         }
     }
