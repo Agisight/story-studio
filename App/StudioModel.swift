@@ -164,6 +164,25 @@ final class StudioModel {
         }
     }
 
+    // MARK: Voice
+
+    @ObservationIgnored private(set) lazy var voice = VoiceControl(model: self)
+
+    /// Everything a voice edit can change, as one value: it can be compared with an earlier one and put back.
+    var editState: StoryEditStep.State? {
+        get {
+            project.map { .init(project: $0, transition: settings.transition, shownLanguage: previewLanguage) }
+        }
+        set {
+            guard let state = newValue, state.project.folderURL == project?.folderURL else { return }
+            project = state.project
+            if settings.transition != state.transition { settings.transition = state.transition }
+            if previewLanguage != state.shownLanguage { previewLanguage = state.shownLanguage }
+            invalidatePreview()
+            scheduleSave()
+        }
+    }
+
     var selectedIndex: Int? {
         guard let selectedSceneID else { return nil }
         return project?.scenes.firstIndex { $0.id == selectedSceneID }
@@ -184,6 +203,7 @@ final class StudioModel {
         previewImage = nil
         composers = [:]
         selectedSceneID = nil
+        voice.storyChanged()
 
         Task {
             defer { isLoading = false }

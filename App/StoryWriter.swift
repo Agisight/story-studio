@@ -28,6 +28,29 @@ actor StoryWriter {
         return try StoryScript.parse(try await session.respond(to: "Answer again with the JSON object only."))
     }
 
+    /// One answer to one request, for voice edits. Every request starts fresh: it brings the story as it is now.
+    func answer(_ request: String, instructions: String, status: @escaping @Sendable (String) -> Void) async throws -> String {
+        let container = try await loadedContainer(status: status)
+        status("Thinking…")
+        let session = ChatSession(container, instructions: instructions,
+                                  generateParameters: GenerateParameters(maxTokens: 800, temperature: 0.1),
+                                  additionalContext: ["enable_thinking": false])
+        return try await session.respond(to: request)
+    }
+
+    /// Downloads the model the first time and loads it.
+    func load(status: @escaping @Sendable (String) -> Void) async throws {
+        _ = try await loadedContainer(status: status)
+    }
+
+    /// The model's files are on this Mac, so using it downloads nothing.
+    static var isDownloaded: Bool {
+        let snapshots = DownloadMeter.cacheFolder
+            .appendingPathComponent(DownloadMeter.cacheName(of: model.name)).appendingPathComponent("snapshots")
+        let files = FileManager.default.enumerator(at: snapshots, includingPropertiesForKeys: nil)
+        return files?.contains { ($0 as? URL)?.pathExtension == "safetensors" } ?? false
+    }
+
     /// Frees the model's memory (about 4 GB) before heavy work such as Wan.
     func unload() {
         container = nil

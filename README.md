@@ -80,6 +80,32 @@ swift test
   Bounce, Float across, Spin and Fade in and out. Emoji are drawn by the same `FrameComposer` into the
   preview and every exported frame, and belong to their scene: they leave with it in a transition.
 
+- **Voice** (**Voice** above the preview, or ⌘K to speak at once): a floating bar with a microphone, and a pointer
+  over the preview. Click an object or an emoji, or draw a frame around something, then say what to change:
+  "make this bigger", "камеру сюда", "add rain here", "translate to German". A pause ends the phrase; the same
+  request can be typed. What the agent can do is a fixed list (`EditCommand`): scene text, camera, living picture,
+  scene length, transitions, emoji, sounds and music, translation, moving around the story. Every request is one
+  step of its own undo (the ↶ button, ⌥⌘Z, or just say "undo" / "отмени"), and what you changed by hand since stays.
+  Drag the bar aside when it covers something; **Point** off gives the preview back to dragging emoji.
+
+### Voice agents (Settings → Voice)
+
+Speech is recognized on the Mac by Apple's dictation model (macOS 26; Russian and many other languages, each
+downloads once). The text, not the sound, then goes to the chosen agent:
+
+| Agent | Where | Cost | Notes |
+|---|---|---|---|
+| Gemma 4 E4B (MLX), the default | this Mac | free | offline; the model of *New Story from Text*, about 4 GB once |
+| ChatGPT | cloud | your ChatGPT plan | **Continue with ChatGPT** in Settings ([Sign in with ChatGPT](https://developers.openai.com/siwc)); tokens stay in the Keychain |
+| OpenAI API | cloud | API key, far below a cent per edit | |
+| Gemini API | cloud | API key, has a free tier | a Gemini subscription doesn't cover other apps |
+
+Cloud agents get the request, the scene texts and the names of emoji and sounds, never the pictures.
+
+**Live conversation** is off until you switch it on there: a **Live** button appears next to the microphone, you talk
+freely, the agent answers aloud and edits meanwhile. It works through OpenAI Realtime or Gemini Live with your API key;
+the sound of your voice goes to the provider, every minute costs money, and a minute of silence ends the conversation.
+
 ### Picture generators (Settings → Pictures)
 
 | Generator | Where | Cost | Notes |
@@ -203,6 +229,8 @@ folder ──StoryLoader──▶ StoryProject
 | Timing and subtitle cues | `Timeline.swift`, `Subtitles.swift` (`NLTokenizer`, Core Text) |
 | Frame composition | `FrameComposer.swift` (Core Image, `CIDissolveTransition`) |
 | Emoji and their points | `Stickers.swift` (Core Text with Apple Color Emoji, keyframes) |
+| Voice edits | `EditCommand.swift` (what an agent may do), `EditContext.swift` (what it's told), `StoryEditor.swift` (makes the edits, undo), `ObjectFinder.swift` (Vision: the object under a click) |
+| Voice agents | `EditAgents.swift` (OpenAI, Gemini), `ChatGPTSignIn.swift`, `LiveVoice.swift`; Gemma in `App/StoryWriter.swift` |
 | MP4 writing | `VideoExporter.swift` (`AVAssetWriterInputPixelBufferAdaptor`) |
 | Generated clips | `ClipFrames.swift` (`AVAssetReader`), `SceneAnimator.swift` (mlx-video, xAI) |
 | App | `App/` (SwiftUI, macOS 15.4+) |

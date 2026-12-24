@@ -34,6 +34,9 @@ struct StoryStudioApp: App {
                 }
                 .disabled(model.recents.items.isEmpty)
             }
+            CommandMenu("Voice") {
+                VoiceMenu(voice: model.voice, isReady: model.isReady)
+            }
             CommandGroup(after: .windowList) {
                 ModelsMenuButton()
             }
@@ -48,6 +51,34 @@ struct StoryStudioApp: App {
         Settings {
             AnimationSettingsView()
                 .environment(model)
+        }
+    }
+}
+
+/// The Voice menu: speaking, undoing what voice changed, and the live conversation when it's switched on.
+private struct VoiceMenu: View {
+    @Bindable var voice: VoiceControl
+    let isReady: Bool
+
+    var body: some View {
+        Button(voice.phase == .listening ? "Done Speaking" : "Speak") { voice.talk() }
+            .keyboardShortcut("k")
+            .disabled(!isReady)
+        Toggle("Show Voice Bar", isOn: $voice.isPresented)
+            .disabled(!isReady)
+        Divider()
+        Button(voice.undoTitle.map { "Undo “\($0)”" } ?? "Undo Voice Edit") { voice.undo() }
+            .keyboardShortcut("z", modifiers: [.command, .option])
+            .disabled(voice.undoTitle == nil)
+        Button(voice.redoTitle.map { "Redo “\($0)”" } ?? "Redo Voice Edit") { voice.redo() }
+            .keyboardShortcut("z", modifiers: [.command, .option, .shift])
+            .disabled(voice.redoTitle == nil)
+        if voice.preferences.isLiveOffered {
+            Divider()
+            Button(voice.isLive ? "End Live Conversation" : "Start Live Conversation") {
+                voice.isLive ? voice.cancel() : voice.startLive()
+            }
+            .disabled(!isReady)
         }
     }
 }
@@ -71,6 +102,9 @@ enum AboutPanel {
         Pictures are drawn with Image Playground or Stable Diffusion on Core ML. Scenes come alive \
         as a Living picture (Vision cut-out, no AI model) or as a clip from Wan2.2 or LTX-2 \
         on this Mac through MLX, or from Veo and Grok in the cloud.
+
+        Point at something and say what to change: speech is recognized on this Mac, and Gemma 4 \
+        edits here too. ChatGPT, Gemini and a live conversation are options in Settings → Voice.
         """
 
     static func show() {

@@ -13,41 +13,10 @@ struct PreviewPane: View {
         @Bindable var model = model
 
         VStack(spacing: 12) {
-            HStack(spacing: 16) {
-                Picker("Format", selection: $model.previewFormat) {
-                    ForEach(OutputFormat.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 200)
-
-                Picker("Language", selection: $model.previewLanguage) {
-                    Text(StoryLanguage(code: model.sourceLanguage).name).tag(String?.none)
-                    ForEach(model.project?.languages ?? [], id: \.self) { code in
-                        Text(StoryLanguage(code: code).name).tag(String?.some(code))
-                    }
-                }
-                .labelsHidden()
-                .frame(width: 140)
-                .help("Preview the story in one of its languages")
-
-                Button("Languages…", systemImage: "globe") { showsLanguages = true }
-                    .disabled(model.project == nil)
-
-                Button(model.project?.music == nil ? "Music…" : "Music ♪", systemImage: "music.note") { showsMusic = true }
-                    .disabled(model.project == nil)
-                    .help(model.project?.music.map { "Music: \($0.credit.title) by \($0.credit.author)" }
-                          ?? "Music under the whole story, from Freesound and Openverse; it gets quieter under the narration")
-                    .popover(isPresented: $showsMusic, arrowEdge: .bottom) {
-                        SoundPickerView(target: .story, title: "Music for the whole story")
-                    }
-
-                Button("Emoji…", systemImage: "face.smiling") { showsEmoji = true }
-                    .disabled(!model.isReady)
-                    .help("Put an emoji on the scene under the playhead and animate it point by point")
-                    .popover(isPresented: $showsEmoji, arrowEdge: .bottom) {
-                        EmojiPickerView()
-                    }
+            // In a narrow window the buttons keep only their icons.
+            ViewThatFits(in: .horizontal) {
+                tools.fixedSize()
+                tools.labelStyle(.iconOnly)
             }
 
             ZStack {
@@ -60,11 +29,19 @@ struct PreviewPane: View {
                 }
                 if model.isReady {
                     StickerOverlay()
+                    if model.voice.isPresented {
+                        PointingLayer()
+                    }
                 }
             }
             .aspectRatio(model.previewFormat.aspect, contentMode: .fit)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .shadow(radius: 8)
+            .overlay(alignment: .top) {
+                if model.isReady, model.voice.isPresented {
+                    VoiceBar().padding(8)
+                }
+            }
 
             StoryTimelineView()
 
@@ -85,6 +62,53 @@ struct PreviewPane: View {
         .sheet(isPresented: $showsLanguages) {
             LanguagesView()
                 .environment(model)
+        }
+    }
+
+    private var tools: some View {
+        @Bindable var model = model
+        @Bindable var voice = model.voice
+
+        return HStack(spacing: 16) {
+            Picker("Format", selection: $model.previewFormat) {
+                ForEach(OutputFormat.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 200)
+
+            Picker("Language", selection: $model.previewLanguage) {
+                Text(StoryLanguage(code: model.sourceLanguage).name).tag(String?.none)
+                ForEach(model.project?.languages ?? [], id: \.self) { code in
+                    Text(StoryLanguage(code: code).name).tag(String?.some(code))
+                }
+            }
+            .labelsHidden()
+            .frame(width: 140)
+            .help("Preview the story in one of its languages")
+
+            Button("Languages…", systemImage: "globe") { showsLanguages = true }
+                .disabled(model.project == nil)
+
+            Button(model.project?.music == nil ? "Music…" : "Music ♪", systemImage: "music.note") { showsMusic = true }
+                .disabled(model.project == nil)
+                .help(model.project?.music.map { "Music: \($0.credit.title) by \($0.credit.author)" }
+                      ?? "Music under the whole story, from Freesound and Openverse; it gets quieter under the narration")
+                .popover(isPresented: $showsMusic, arrowEdge: .bottom) {
+                    SoundPickerView(target: .story, title: "Music for the whole story")
+                }
+
+            Button("Emoji…", systemImage: "face.smiling") { showsEmoji = true }
+                .disabled(!model.isReady)
+                .help("Put an emoji on the scene under the playhead and animate it point by point")
+                .popover(isPresented: $showsEmoji, arrowEdge: .bottom) {
+                    EmojiPickerView()
+                }
+
+            Toggle(isOn: $voice.isPresented) { Label("Voice", systemImage: "mic") }
+                .toggleStyle(.button)
+                .disabled(!model.isReady)
+                .help("Point at something on the preview and say what to change (⌘K)")
         }
     }
 }

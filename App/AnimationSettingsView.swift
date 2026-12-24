@@ -3,9 +3,17 @@ import UniformTypeIdentifiers
 import StoryEngine
 import SwiftUI
 
-/// Settings (⌘,): which generators draw the pictures and bring them to life.
+/// The tabs of Settings; other windows can choose the one that opens.
+enum SettingsTab: String {
+    case pictures, animation, sounds, voice, models
+
+    static let key = "settings.tab"
+}
+
+/// Settings (⌘,): which generators draw the pictures and bring them to life, sounds, voice editing.
 struct AnimationSettingsView: View {
     @Environment(StudioModel.self) private var model
+    @AppStorage(SettingsTab.key) private var tab = SettingsTab.pictures
     @State private var showsMLXSetup = false
     @State private var showsWanSetup = false
 
@@ -14,15 +22,22 @@ struct AnimationSettingsView: View {
     var body: some View {
         let animation = model.animation
 
-        TabView {
+        TabView(selection: $tab) {
             picturesForm(animation)
                 .tabItem { Label("Pictures", systemImage: "paintbrush") }
+                .tag(SettingsTab.pictures)
             animationForm(animation)
                 .tabItem { Label("Animation", systemImage: "wand.and.stars") }
+                .tag(SettingsTab.animation)
             SoundSettingsForm(sounds: model.soundPreferences)
                 .tabItem { Label("Sounds", systemImage: "speaker.wave.2") }
+                .tag(SettingsTab.sounds)
+            VoiceSettingsForm(voice: model.voice, animation: animation)
+                .tabItem { Label("Voice", systemImage: "mic") }
+                .tag(SettingsTab.voice)
             ModelsView()
                 .tabItem { Label("Models", systemImage: "externaldrive") }
+                .tag(SettingsTab.models)
         }
         .frame(width: 640, height: 640)
         .sheet(isPresented: $showsMLXSetup) {
