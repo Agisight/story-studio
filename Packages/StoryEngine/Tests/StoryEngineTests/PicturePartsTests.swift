@@ -105,7 +105,7 @@ final class PicturePartsTests: XCTestCase {
     }
 
     func testTheAgentCanAskForARecolour() throws {
-        let plan = try EditPlan.parse(#"{"say":"ok","edits":[{"do":"recolor","color":"#112233"},{"do":"recolor","color":"plaid"}]}"#)
+        let plan = try EditPlan.parse(##"{"say":"ok","edits":[{"do":"recolor","color":"#112233"},{"do":"recolor","color":"plaid"}]}"##)
         XCTAssertEqual(plan.commands.count, 1)
         XCTAssertEqual(plan.skipped.count, 1)
         XCTAssertTrue(EditPrompt.instructions.contains(#""do":"recolor""#))
