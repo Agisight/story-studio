@@ -46,6 +46,8 @@ final class SoundGenerator {
             downloaded.insert(kind)
         }
         phase = .generating
+        ModelMemory.shared.beginUse(repo)
+        defer { ModelMemory.shared.endUse(repo) }
         let file = GeneratedSound.fileURL(in: storyFolder, prompt: text)
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try await maker.make(prompt: text, duration: duration, seed: UInt64.random(in: 0...UInt64(UInt32.max)), to: file)
@@ -62,8 +64,8 @@ final class SoundGenerator {
     }
 
     /// Frees the model's memory (about 3.5 GB) before heavy work such as Wan.
-    func unload() {
-        Task { await maker.unload() }
+    func unload() async {
+        await maker.unload()
     }
 
     /// Deletes the downloaded model; it downloads again the next time a sound is made.
@@ -97,7 +99,9 @@ private actor SoundMaker {
     /// Loads one model; the other one (effects or music) leaves memory first.
     func load(_ name: String, progress: @escaping @MainActor @Sendable (Double) -> Void) async throws {
         guard loadedRepo != name else { return }
-        unload()
+        await unload()
+        // On a 16 GB Mac the story model makes room first. Each model is known to ModelMemory by its repo.
+        await ModelMemory.shared.willLoad(name)
         guard let repo = Repo.ID(rawValue: name) else { throw SoundGeneratorError.noModel }
         let cache = HubCache.default
         let folder = try await ModelUtils.resolveOrDownloadModel(
@@ -106,6 +110,7 @@ private actor SoundMaker {
         await progress(1)
         model = try await StableAudio3Model.fromModelDirectory(folder)
         loadedRepo = name
+        await ModelMemory.shared.didLoad(name) { [weak self] in await self?.unload() }
     }
 
     func make(prompt: String, duration: Double, seed: UInt64, to url: URL) throws {
@@ -120,10 +125,11 @@ private actor SoundMaker {
                                     sampleRate: Double(model.sampleRate), to: url)
     }
 
-    func unload() {
+    func unload() async {
+        guard let repo = loadedRepo else { return }
         model = nil
         loadedRepo = nil
-        MLX.Memory.clearCache()
+        await ModelMemory.shared.didUnload(repo)
     }
 }
 

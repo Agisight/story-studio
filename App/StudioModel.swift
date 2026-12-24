@@ -56,6 +56,21 @@ final class StudioModel {
     @ObservationIgnored private var pictureTasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var drawAllTask: Task<Void, Never>?
 
+    init() {
+        ModelMemory.shared.start()
+        // Quitting: write the last second of edits, stop Wan and other commands (they outlive the app otherwise).
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil,
+                                               queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.prepareToQuit() }
+        }
+    }
+
+    func prepareToQuit() {
+        flushPendingSave()
+        generationTasks.values.forEach { $0.cancel() }
+        ProcessRunner.terminateAll()
+    }
+
     var isReady: Bool { project != nil && prepared.count == project?.scenes.count }
     var isExporting: Bool { exportProgress != nil }
     var canExport: Bool { isReady && !formats.isEmpty && !isExporting }
@@ -82,6 +97,11 @@ final class StudioModel {
     func makeStory(from story: String) {
         let text = story.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, writingStatus == nil else { return }
+        // Gemma (about 4 GB) next to Wan is what restarts a 16 GB Mac.
+        if let busy = localAnimationScene, MemoryInfo.isSmallMac {
+            errorMessage = "Scene \(busy + 1) is animating on this Mac. Split the story when it is done, so the Mac keeps enough memory."
+            return
+        }
         writingStatus = "Starting…"
         writingTask = Task {
             defer { writingStatus = nil }
@@ -196,6 +216,8 @@ final class StudioModel {
     // MARK: Loading
 
     func open(_ folder: URL) {
+        // Edits of the story being left, typed in the last second, aren't lost.
+        flushPendingSave()
         exportTask?.cancel()
         generationTasks.values.forEach { $0.cancel() }
         pictureTasks.values.forEach { $0.cancel() }
@@ -230,6 +252,7 @@ final class StudioModel {
         guard let project else { return }
         do {
             try StoryLoader.saveManifest(project)
+            hasUnsavedEdits = false
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -245,10 +268,19 @@ final class StudioModel {
     }
 
     @ObservationIgnored private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private var hasUnsavedEdits = false
+
+    /// Writes edits still waiting for `scheduleSave`'s pause right now.
+    private func flushPendingSave() {
+        saveTask?.cancel()
+        saveTask = nil
+        if hasUnsavedEdits { saveManifest() }
+    }
 
     /// Edits (text, prompt, framing, length) are written to scenes.json shortly after typing stops,
     /// so nothing is lost when the app quits.
     private func scheduleSave() {
+        hasUnsavedEdits = true
         saveTask?.cancel()
         saveTask = Task {
             try? await Task.sleep(for: .seconds(1))
@@ -473,9 +505,21 @@ final class StudioModel {
             sceneErrors[scene.id] = "Scene \(busy + 1) is still animating on this Mac. Wait for it to finish: two clips at once don't fit in memory. Veo and Grok can run alongside."
             return
         }
-        if isLocal, !memoryChecked, let available = MemoryInfo.available,
-           available < Self.memoryNeededForLocalAnimation {
-            pendingMemoryWarning = MemoryWarning(sceneID: scene.id, available: available)
+        if isLocal, !memoryChecked {
+            // This app's own models (Gemma, Stable Audio) are freed first: counted as taken, they would
+            // make the warning below appear when the Mac in fact has room for Wan.
+            let id = scene.id
+            generationStatus[id] = GenerationProgress()
+            Task {
+                await ModelMemory.shared.unloadAll()
+                generationStatus[id] = nil
+                guard let index = self.index(of: id) else { return }
+                if let available = MemoryInfo.available, available < Self.memoryNeededForLocalAnimation {
+                    pendingMemoryWarning = MemoryWarning(sceneID: id, available: available)
+                } else {
+                    generateAnimation(forScene: index, sizeChecked: true, memoryChecked: true)
+                }
+            }
             return
         }
         let animator: SceneAnimator
@@ -499,9 +543,6 @@ final class StudioModel {
         generationStatus[id] = GenerationProgress()
         Notifier.requestPermission()
         if isLocal {
-            // The story model keeps about 4 GB; Wan needs it more.
-            Task { await storyWriter.unload() }
-            soundGenerator.unload()
             localGenerations.insert(id)
             startMemoryGuard()
         }
@@ -513,6 +554,8 @@ final class StudioModel {
                 if generationTasks.isEmpty { memoryGuard.stop() }
             }
             do {
+                // The story model keeps about 4 GB and the sound model 3.5 GB; Wan needs them more.
+                if isLocal { await ModelMemory.shared.unloadAll() }
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 try await animator.animate(request) { line in
                     Task { @MainActor [weak self] in
@@ -676,6 +719,7 @@ final class StudioModel {
                     selectedSceneID = scene.id
                 }
                 invalidatePreview()
+                scheduleSave()
                 showScene(position)
             } catch {
                 errorMessage = error.localizedDescription
@@ -693,6 +737,7 @@ final class StudioModel {
             prepared.remove(at: index)
         }
         invalidatePreview()
+        scheduleSave()
     }
 
     func isDrawing(_ index: Int) -> Bool {
