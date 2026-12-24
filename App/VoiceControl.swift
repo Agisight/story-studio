@@ -1,4 +1,5 @@
 import AppKit
+import ImagePlayground
 import Observation
 import StoryEngine
 
@@ -26,6 +27,8 @@ final class VoiceControl {
     private struct Edit {
         var title: String
         var steps: [StoryEditStep] = []
+        /// Pictures from Apple's window that belong to one request ("draw the whole story").
+        var batch: UUID?
     }
 
     let preferences = VoicePreferences()
@@ -343,6 +346,12 @@ final class VoiceControl {
         case .recolor(let colour):
             return try await recolor(to: colour, context: context, edit: &edit)
 
+        case .draw(let number, let prompt, let keep):
+            return try await draw(scene: try editor.sceneIndex(number), prompt: prompt, keep: keep, title: edit.title)
+
+        case .drawStory(let prompts, let onlyMissing):
+            return try await drawStory(prompts: prompts, onlyMissing: onlyMissing, editor: editor, title: edit.title)
+
         default:
             guard let result = try editor.apply(command) else { return "" }
             change(&edit) {
@@ -462,6 +471,59 @@ final class VoiceControl {
         show(.scene(index))
         let what = selection.labels.first.map { "\($0) " } ?? ""
         return "Scene \(index + 1): \(what)repainted \(colour.name)"
+    }
+
+    // MARK: Drawing in Apple's window
+
+    /// Opens Apple's window filled in with the agent's description; the picture comes once the user confirms it.
+    private func draw(scene index: Int, prompt: String, keep: Bool, title: String) async throws -> String {
+        guard ImagePlaygroundViewController.isAvailable else { throw VoiceError.noImagePlayground }
+        report("Opening Image Playground…")
+        guard let brief = await model.appleBrief(forScene: index, prompt: prompt, keep: keep, undoTitle: title)
+        else { throw EditError.sceneGone }
+        model.drawWithApple([brief])
+        show(.scene(index))
+        return "Scene \(index + 1): Apple's window opens with “\(prompt)”\(keep ? " on the scene's picture" : ""); "
+            + "the picture comes once the user picks it there"
+    }
+
+    /// Scene after scene in Apple's window, all with the story's hero and style; undone together.
+    private func drawStory(prompts: [Int: String], onlyMissing: Bool, editor: StoryEditor,
+                           title: String) async throws -> String {
+        guard ImagePlaygroundViewController.isAvailable else { throw VoiceError.noImagePlayground }
+        guard let count = model.project?.scenes.count, count > 0 else { throw EditError.nothingOnScreen }
+        let batch = UUID()
+        var briefs: [PictureBrief] = []
+        // Scene numbers are the ones the agent saw.
+        for number in 1...count {
+            guard let index = try? editor.sceneIndex(number), let scene = model.project?.scenes[safe: index] else { continue }
+            if onlyMissing, !scene.isPlaceholder { continue }
+            let prompt = prompts[number]
+            guard prompt != nil || !scene.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    || !scene.picturePrompt.isEmpty else { continue }
+            report("Preparing scene \(index + 1)…")
+            // A new picture each time: the old ones would pull every scene towards the same frame.
+            if let brief = await model.appleBrief(forScene: index, prompt: prompt, keep: false, batch: batch,
+                                                  undoTitle: title) {
+                briefs.append(brief)
+            }
+        }
+        guard !briefs.isEmpty else { throw VoiceError.nothingToDraw }
+        model.drawWithApple(briefs)
+        return "Apple's window opens for \(briefs.count) scene(s), one after another; each picture comes once the user picks it"
+    }
+
+    /// A picture from Apple's window, which arrives after its request is over: it can be undone like
+    /// the request, and every picture of one "draw the whole story" is undone together.
+    func recordPicture(title: String, batch: UUID?, before: StoryEditStep.State, after: StoryEditStep.State) {
+        let step = StoryEditStep(title: title, before: before, after: after)
+        guard !step.isEmpty else { return }
+        if let batch, edits.last?.batch == batch {
+            edits[edits.count - 1].steps.append(step)
+        } else {
+            edits.append(Edit(title: title, steps: [step], batch: batch))
+        }
+        undone = []
     }
 
     // MARK: Undo
@@ -705,9 +767,14 @@ enum VoiceError: LocalizedError {
     case memoryIsTaken(Int)
     case unknownLanguage(String)
     case noSound(String, String)
+    case noImagePlayground
+    case nothingToDraw
 
     var errorDescription: String? {
         switch self {
+        case .noImagePlayground:
+            "Image Playground isn't available on this Mac. Turn on Apple Intelligence in System Settings."
+        case .nothingToDraw: "There is no scene to draw: write the scenes' text first."
         case .memoryIsTaken(let scene):
             "Scene \(scene) is being animated on this Mac, and Gemma doesn't fit next to it. Wait for it, or pick another agent in Settings → Voice."
         case .unknownLanguage(let name): "“\(name)” isn't a language the app can translate into."

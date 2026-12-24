@@ -26,6 +26,7 @@ struct ContentView: View {
             }
             .frame(minWidth: 560, maxWidth: .infinity, minHeight: 500, maxHeight: .infinity)
             .clipped()
+            .modifier(ApplePictureSheet())
         }
         .inspector(isPresented: $showsInspector) {
             FramingInspector()
@@ -43,8 +44,9 @@ struct ContentView: View {
                 }
                 .disabled(!model.isReady)
                 .help("A new scene after the selected one: write its text, then draw a picture for it")
+                StoryLookButton()
                 Button("Draw Missing Pictures", systemImage: "wand.and.stars") { model.drawMissingPictures() }
-                    .disabled(!model.isReady || model.isDrawingAll || model.placeholderCount == 0)
+                    .disabled(!model.isReady || model.isDrawingAll || model.pictureQueue.isActive || model.placeholderCount == 0)
                     .help(model.placeholderCount == 0
                           ? "Every scene has a picture"
                           : "Draw pictures for \(model.placeholderCount) scene(s) that only have text")

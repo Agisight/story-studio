@@ -111,14 +111,17 @@ public struct StoryProject: Sendable {
     public var languages: [String] = []
     /// Music under the whole story: it loops and gets quieter while the narrator speaks.
     public var music: SceneSound?
+    /// The hero and style every new picture of the story is drawn with.
+    public var look = StoryLook()
 
     public init(title: String, folderURL: URL, scenes: [StoryScene], languages: [String] = [],
-                music: SceneSound? = nil) {
+                music: SceneSound? = nil, look: StoryLook = StoryLook()) {
         self.title = title
         self.folderURL = folderURL
         self.scenes = scenes
         self.languages = languages
         self.music = music
+        self.look = look
     }
 }
 

@@ -56,15 +56,17 @@ struct AnimationSettingsView: View {
             }
             TextField("Style for the whole story", text: $animation.styleHint,
                       prompt: Text("watercolor, soft morning light"))
-            Stepper("Variants per scene: \(animation.variantCount)", value: $animation.variantCount, in: 1...4)
+            if animation.pictureKind != .imagePlayground {
+                Stepper("Variants per scene: \(animation.variantCount)", value: $animation.variantCount, in: 1...4)
+            }
 
             switch animation.pictureKind {
             case .imagePlayground:
                 Section("Image Playground") {
                     Picker("Style", selection: $animation.playgroundStyle) {
-                        ForEach(PlaygroundStyle.allCases) { Text($0.title).tag($0) }
+                        ForEach(PlaygroundStyle.available) { Text($0.title).tag($0) }
                     }
-                    Text("Apple Intelligence draws on this Mac, free. Keep Story Studio in front while it draws. It understands English best: if the scene text is in another language and it refuses, write the style or the scene text in English.")
+                    Text("Apple's Image Playground window opens filled in with the scene, the story's hero and style. Look at the picture, change it there in words if you like, and press Done: it becomes a new variant of the scene. Draw Missing Pictures and “draw the whole story” by voice open the window scene after scene. Text in other languages is translated to English on this Mac first.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

@@ -113,7 +113,7 @@ private struct SceneRow: View {
         }
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 8).fill(isSelected ? Color.accentColor.opacity(0.12) : .clear))
-        .onChange(of: model.playgroundFallback) { _, id in
+        .onChange(of: model.pictureQueue.current?.sceneID) { _, id in
             if id == scene.id { chosenTab = .picture }
         }
         .contextMenu {
