@@ -18,6 +18,8 @@ struct SoundPickerView: View {
     @State private var makeDuration: Double = 5
     @State private var makeError: String?
     @State private var askDownload = false
+    @State private var askPayment = false
+    @State private var useLyriaHere = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -25,7 +27,7 @@ struct SoundPickerView: View {
             added
             Divider()
             searchBar
-            if kind == .effect { maker }
+            maker
             status
             results
             Text("Only sounds free to use in a video: CC0, Public Domain and CC BY. CC BY authors go to the credits file next to the exported videos.")
@@ -67,27 +69,54 @@ struct SoundPickerView: View {
         }
     }
 
-    // MARK: Make on this Mac
+    // MARK: Make a new sound
+
+    /// Where new music comes from: this Mac (free) or Lyria in the cloud (paid, only when turned on in Settings).
+    private enum Maker: Hashable {
+        case mac, lyria
+    }
+
+    private var activeMaker: Maker {
+        kind == .music && model.soundPreferences.useLyria && useLyriaHere ? .lyria : .mac
+    }
 
     private var maker: some View {
         let generator = model.soundGenerator
         let prompt = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lyria = model.soundPreferences.lyriaModel
+        let onDisk = generator.isDownloaded(kind)
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Button {
-                    if generator.isDownloaded { make() } else { askDownload = true }
+                    switch activeMaker {
+                    case .lyria: askPayment = true
+                    case .mac: if onDisk { make() } else { askDownload = true }
+                    }
                 } label: {
-                    Label(generator.isDownloaded ? "Make this sound" : "Make on this Mac…",
-                          systemImage: "waveform.badge.plus")
+                    Label(makeTitle(onDisk: onDisk, lyria: lyria), systemImage: "waveform.badge.plus")
                 }
                 .disabled(prompt.isEmpty || generator.isBusy)
-                .help("Stable Audio 3 makes a new sound from the words in the search field, on this Mac")
-                Picker("Length", selection: $makeDuration) {
-                    ForEach(GeneratedSound.durations, id: \.self) { Text("\(Int($0)) s").tag($0) }
+                .help(activeMaker == .lyria
+                      ? "Lyria (Google) makes music from the words in the search field; \(lyria.priceText) from your Gemini API key"
+                      : "Stable Audio 3 makes new \(kind == .music ? "music" : "sound") from the words in the search field, on this Mac")
+                if activeMaker == .mac {
+                    Picker("Length", selection: $makeDuration) {
+                        ForEach(GeneratedSound.durations(for: kind), id: \.self) { Text("\(Int($0)) s").tag($0) }
+                    }
+                    .labelsHidden()
+                    .frame(width: 70)
+                    .disabled(generator.isBusy)
                 }
-                .labelsHidden()
-                .frame(width: 70)
-                .disabled(generator.isBusy)
+                if kind == .music, model.soundPreferences.useLyria {
+                    Picker("Maker", selection: $useLyriaHere) {
+                        Text("Mac").tag(false)
+                        Text("Lyria").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 110)
+                    .disabled(generator.isBusy)
+                }
                 makerStatus(generator.phase)
                 Spacer(minLength: 0)
             }
@@ -99,15 +128,37 @@ struct SoundPickerView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .confirmationDialog("Download the sound model?", isPresented: $askDownload) {
-            Button("Download 3.5 GB and make the sound") { make() }
+        .onChange(of: kind, initial: true) { _, newKind in
+            let lengths = GeneratedSound.durations(for: newKind)
+            if !lengths.contains(makeDuration) { makeDuration = newKind == .music ? 30 : 5 }
+        }
+        .confirmationDialog(kind == .music ? "Download the music model?" : "Download the sound model?",
+                            isPresented: $askDownload) {
+            Button("Download 3.5 GB and make the \(kind == .music ? "music" : "sound")") { make() }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("""
-                \(GeneratedSound.modelName) (Stability AI) is downloaded once from Hugging Face into \
-                ~/.cache/huggingface and then works without the internet. Its Community License is free for \
-                people and companies under 1 million dollars of yearly revenue; the sounds you make are yours.
+                \(GeneratedSound.modelName) \(kind == .music ? "Music" : "SFX") (Stability AI) is downloaded once from \
+                Hugging Face into ~/.cache/huggingface and then works without the internet. Its Community License \
+                is free for people and companies under 1 million dollars of yearly revenue; what you make is yours.
                 """)
+        }
+        .confirmationDialog("Make music with Lyria for \(lyria.priceText)?", isPresented: $askPayment) {
+            Button("Make the \(lyria.title.lowercased()) for \(lyria.priceText)") { makeWithLyria() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("""
+                Google charges \(lyria.priceText) per track to your Gemini API key (no free tier). \
+                The words in the search field go to Google; the music comes back with an inaudible SynthID watermark.
+                """)
+        }
+    }
+
+    private func makeTitle(onDisk: Bool, lyria: LyriaMusic.Model) -> String {
+        switch activeMaker {
+        case .lyria: "Make with Lyria · \(lyria.priceText)"
+        case .mac:
+            onDisk ? (kind == .music ? "Make this music" : "Make this sound") : "Make on this Mac…"
         }
     }
 
@@ -124,7 +175,10 @@ struct SoundPickerView: View {
             Text("Loading the model…").font(.caption).foregroundStyle(.secondary)
         case .generating:
             ProgressView().controlSize(.small)
-            Text("Making the sound…").font(.caption).foregroundStyle(.secondary)
+            Text("Making…").font(.caption).foregroundStyle(.secondary)
+        case .cloud:
+            ProgressView().controlSize(.small)
+            Text("Lyria is composing…").font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -135,6 +189,14 @@ struct SoundPickerView: View {
         let soundKind = self.kind
         Task {
             makeError = await model.generateSound(prompt, duration: duration, kind: soundKind, for: target)
+        }
+    }
+
+    private func makeWithLyria() {
+        makeError = nil
+        let prompt = query
+        Task {
+            makeError = await model.generateLyriaMusic(prompt, for: target)
         }
     }
 
@@ -167,7 +229,7 @@ struct SoundPickerView: View {
             } else if outcome.results.isEmpty, !query.trimmingCharacters(in: .whitespaces).isEmpty, outcome.notes.isEmpty {
                 Text(kind == .effect
                      ? "Nothing found. Try one simple English word (rain, steps, wind), or make this sound above."
-                     : "Nothing found. Try one simple English word: rain, piano, calm. Rain or wind are in Effects.")
+                     : "Nothing found. Try one simple English word (piano, calm), or make this music above. Rain or wind are in Effects.")
             }
             Spacer(minLength: 0)
         }

@@ -77,10 +77,15 @@ swift test
   Only CC0, Public Domain and CC BY sounds are shown. Export mixes everything with AVFoundation and writes
   `<title>_credits.txt` with every author, link and licence (CC BY needs the credit: put it in the video
   description). Freesound needs a free API key: Settings → Sounds → *Apply for API key*.
-  **Make this sound** (Effects tab) turns the words in the search field into a new 3–20 s sound effect on
-  this Mac with [Stable Audio 3 Small](https://huggingface.co/mlx-community/stable-audio-3-small-sfx) through
-  MLX ([mlx-audio-swift](https://github.com/Blaizzy/mlx-audio-swift)). The model (3.5 GB) downloads once,
-  after you confirm; Settings → Sounds can remove it. Its
+  **Make this sound** (Effects tab) and **Make this music** (Music tab) turn the words in the search field
+  into a new sound effect (3–20 s) or music (15–60 s) on this Mac with Stable Audio 3 Small
+  ([SFX](https://huggingface.co/mlx-community/stable-audio-3-small-sfx),
+  [Music](https://huggingface.co/mlx-community/stable-audio-3-small-music)) through MLX
+  ([mlx-audio-swift](https://github.com/Blaizzy/mlx-audio-swift)). Each model (3.5 GB) downloads once,
+  after you confirm; Settings → Sounds can remove them. Music can also come from Google's
+  [Lyria](https://ai.google.dev/gemini-api/docs/music-generation) with your Gemini API key
+  ($0.04 for a 30 s clip, $0.08 for a full song): it is off until turned on in Settings → Sounds, and the
+  app asks before every paid track. Stable Audio's
   [Community License](https://stability.ai/community-license-agreement) is free under 1 million dollars of
   yearly revenue, and the sounds belong to you.
 
