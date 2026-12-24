@@ -2,8 +2,9 @@ import AVFoundation
 import StoryEngine
 import SwiftUI
 
-/// The popover for a scene's sounds (or the story music): what is added, with volume and loop, and a
-/// search over Freesound and Openverse that starts from the scene itself and forgives vague words.
+/// The popover for a scene's sounds (or the story music): what is added, with volume and loop, a
+/// search over Freesound and Openverse that starts from the scene itself and forgives vague words,
+/// and, for effects, a button that makes the sound on this Mac from the same words.
 struct SoundPickerView: View {
     @Environment(StudioModel.self) private var model
     let target: SoundTarget
@@ -14,6 +15,9 @@ struct SoundPickerView: View {
     @State private var outcome = SoundSearchOutcome()
     @State private var isSearching = false
     @State private var player = SoundPreviewPlayer()
+    @State private var makeDuration: Double = 5
+    @State private var makeError: String?
+    @State private var askDownload = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -21,6 +25,7 @@ struct SoundPickerView: View {
             added
             Divider()
             searchBar
+            if kind == .effect { maker }
             status
             results
             Text("Only sounds free to use in a video: CC0, Public Domain and CC BY. CC BY authors go to the credits file next to the exported videos.")
@@ -29,7 +34,7 @@ struct SoundPickerView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
-        .frame(width: 440, height: 560)
+        .frame(width: 440, height: 600)
         .onAppear {
             if case .story = target { kind = .music }
             if query.isEmpty { query = model.suggestedSoundQuery(for: target) }
@@ -62,6 +67,77 @@ struct SoundPickerView: View {
         }
     }
 
+    // MARK: Make on this Mac
+
+    private var maker: some View {
+        let generator = model.soundGenerator
+        let prompt = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Button {
+                    if generator.isDownloaded { make() } else { askDownload = true }
+                } label: {
+                    Label(generator.isDownloaded ? "Make this sound" : "Make on this Mac…",
+                          systemImage: "waveform.badge.plus")
+                }
+                .disabled(prompt.isEmpty || generator.isBusy)
+                .help("Stable Audio 3 makes a new sound from the words in the search field, on this Mac")
+                Picker("Length", selection: $makeDuration) {
+                    ForEach(GeneratedSound.durations, id: \.self) { Text("\(Int($0)) s").tag($0) }
+                }
+                .labelsHidden()
+                .frame(width: 70)
+                .disabled(generator.isBusy)
+                makerStatus(generator.phase)
+                Spacer(minLength: 0)
+            }
+            .controlSize(.small)
+            if let makeError {
+                Label(makeError, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .confirmationDialog("Download the sound model?", isPresented: $askDownload) {
+            Button("Download 3.5 GB and make the sound") { make() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("""
+                \(GeneratedSound.modelName) (Stability AI) is downloaded once from Hugging Face into \
+                ~/.cache/huggingface and then works without the internet. Its Community License is free for \
+                people and companies under 1 million dollars of yearly revenue; the sounds you make are yours.
+                """)
+        }
+    }
+
+    @ViewBuilder
+    private func makerStatus(_ phase: SoundGenerator.Phase) -> some View {
+        switch phase {
+        case .idle:
+            EmptyView()
+        case .downloading(let fraction):
+            ProgressView(value: fraction).frame(width: 60)
+            Text("Downloading \(Int(fraction * 100))%").font(.caption).foregroundStyle(.secondary)
+        case .loading:
+            ProgressView().controlSize(.small)
+            Text("Loading the model…").font(.caption).foregroundStyle(.secondary)
+        case .generating:
+            ProgressView().controlSize(.small)
+            Text("Making the sound…").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func make() {
+        makeError = nil
+        let prompt = query
+        let duration = makeDuration
+        let soundKind = self.kind
+        Task {
+            makeError = await model.generateSound(prompt, duration: duration, kind: soundKind, for: target)
+        }
+    }
+
     // MARK: Search
 
     private var searchBar: some View {
@@ -89,7 +165,9 @@ struct SoundPickerView: View {
                 Image(systemName: "sparkle.magnifyingglass")
                 Text("Nothing for the whole phrase, so showing “\(used)”.")
             } else if outcome.results.isEmpty, !query.trimmingCharacters(in: .whitespaces).isEmpty, outcome.notes.isEmpty {
-                Text("Nothing found. Try one simple English word: rain, steps, wind.")
+                Text(kind == .effect
+                     ? "Nothing found. Try one simple English word (rain, steps, wind), or make this sound above."
+                     : "Nothing found. Try one simple English word: rain, piano, calm. Rain or wind are in Effects.")
             }
             Spacer(minLength: 0)
         }
@@ -314,7 +392,8 @@ struct SceneSoundButton: View {
             }
         }
         .buttonStyle(.borderless)
-        .help(sounds.isEmpty ? "Add a sound: effects or music from Freesound and Openverse" : "Sounds of this scene")
+        .help(sounds.isEmpty ? "Add a sound: effects or music from Freesound and Openverse, or make one on this Mac"
+                             : "Sounds of this scene")
         .popover(isPresented: $isPresented, arrowEdge: .trailing) {
             SoundPickerView(target: target, title: title)
         }

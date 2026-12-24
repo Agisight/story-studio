@@ -29,7 +29,7 @@ struct AnimationSettingsView: View {
             animationForm(animation)
                 .tabItem { Label("Animation", systemImage: "wand.and.stars") }
                 .tag(SettingsTab.animation)
-            SoundSettingsForm(sounds: model.soundPreferences)
+            SoundSettingsForm(sounds: model.soundPreferences, generator: model.soundGenerator)
                 .tabItem { Label("Sounds", systemImage: "speaker.wave.2") }
                 .tag(SettingsTab.sounds)
             VoiceSettingsForm(voice: model.voice, animation: animation)
@@ -240,6 +240,7 @@ struct AnimationSettingsView: View {
 /// Settings → Sounds: where the scene sounds and the story music are searched.
 private struct SoundSettingsForm: View {
     @Bindable var sounds: SoundPreferences
+    let generator: SoundGenerator
 
     var body: some View {
         Form {
@@ -266,6 +267,26 @@ private struct SoundSettingsForm: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Link("openverse.org", destination: URL(string: "https://openverse.org/")!)
+                    .font(.caption)
+            }
+
+            Section("Made on this Mac") {
+                HStack {
+                    if generator.isDownloaded {
+                        Label("\(GeneratedSound.modelName) is on this Mac", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                        Spacer()
+                        Button("Remove model", role: .destructive) { Task { await generator.removeModel() } }
+                            .disabled(generator.isBusy)
+                    } else {
+                        Label("Not downloaded yet (3.5 GB)", systemImage: "arrow.down.circle")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Text("“Make this sound” in a scene’s sounds turns a few English words (“rain on a tin roof”, “door creak”) into a new sound effect with Stable Audio 3 Small by Stability AI, through MLX. It downloads once from Hugging Face and then needs no internet. Sounds are 3 to 20 seconds long; long ones repeat to the end of the scene.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Link("Stability AI Community License", destination: URL(string: "https://stability.ai/community-license-agreement")!)
                     .font(.caption)
             }
 
