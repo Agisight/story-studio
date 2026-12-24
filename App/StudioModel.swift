@@ -972,6 +972,26 @@ final class StudioModel {
         }
     }
 
+    /// Paid music from Lyria with the Gemini key. Returns the error to show.
+    func generateLyriaMusic(_ prompt: String, for target: SoundTarget) async -> String? {
+        guard let folder = project?.folderURL else { return "Open a story first." }
+        animation.loadKeys()
+        let key = animation.geminiAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return LyriaError.noKey.localizedDescription }
+        do {
+            let sound = try await soundGenerator.makeWithLyria(prompt: prompt, model: soundPreferences.lyriaModel,
+                                                               apiKey: key, storyFolder: folder)
+            changeSounds(target) { sounds in
+                if case .story = target { sounds = [sound] } else { sounds.append(sound) }
+            }
+            return nil
+        } catch is CancellationError {
+            return nil
+        } catch {
+            return "Couldn't make the music: \(error.localizedDescription)"
+        }
+    }
+
     func removeSound(_ id: UUID, from target: SoundTarget) {
         changeSounds(target) { $0.removeAll { $0.id == id } }
     }

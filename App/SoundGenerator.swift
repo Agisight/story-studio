@@ -6,8 +6,9 @@ import MLXAudioTTS
 import Observation
 import StoryEngine
 
-/// Makes sound effects on this Mac from a few English words, with Stable Audio 3 Small through MLX
-/// (mlx-audio-swift). The model downloads once (about 3.5 GB) and stays loaded until heavy work needs the memory.
+/// Makes sound effects and music on this Mac from a few English words, with Stable Audio 3 Small through MLX
+/// (mlx-audio-swift). Effects and music are two models of about 3.5 GB each; each downloads once, and only
+/// one is kept in memory, until heavy work needs it.
 @MainActor
 @Observable
 final class SoundGenerator {
@@ -16,13 +17,18 @@ final class SoundGenerator {
         case downloading(Double)
         case loading
         case generating
+        /// Waiting for Lyria in the cloud.
+        case cloud
     }
 
     private(set) var phase: Phase = .idle
-    private(set) var isDownloaded = SoundGenerator.modelIsOnDisk
+    /// Which models are on disk, by kind.
+    private(set) var downloaded: Set<SoundKind> = Set(SoundKind.allCases.filter(SoundGenerator.modelIsOnDisk))
     @ObservationIgnored private let maker = SoundMaker()
 
     var isBusy: Bool { phase != .idle }
+
+    func isDownloaded(_ kind: SoundKind) -> Bool { downloaded.contains(kind) }
 
     /// Makes one sound and saves it into the story's Sounds folder. Downloads the model first if needed.
     func make(prompt: String, duration: Double, kind: SoundKind, storyFolder: URL) async throws -> SceneSound {
@@ -30,21 +36,31 @@ final class SoundGenerator {
         defer { phase = .idle }
         let text = GeneratedSound.prompt(from: prompt)
         guard !text.isEmpty else { throw SoundGeneratorError.noPrompt }
-        if !(await maker.isLoaded) {
-            phase = isDownloaded ? .loading : .downloading(0)
-            try await maker.load { [weak self] fraction in
+        let repo = GeneratedSound.model(for: kind)
+        if await maker.loadedRepo != repo {
+            phase = isDownloaded(kind) ? .loading : .downloading(0)
+            try await maker.load(repo) { [weak self] fraction in
                 guard let self else { return }
                 self.phase = fraction < 1 ? .downloading(fraction) : .loading
             }
-            isDownloaded = true
+            downloaded.insert(kind)
         }
         phase = .generating
-        ModelMemory.shared.beginUse(SoundMaker.name)
-        defer { ModelMemory.shared.endUse(SoundMaker.name) }
+        ModelMemory.shared.beginUse(repo)
+        defer { ModelMemory.shared.endUse(repo) }
         let file = GeneratedSound.fileURL(in: storyFolder, prompt: text)
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try await maker.make(prompt: text, duration: duration, seed: UInt64.random(in: 0...UInt64(UInt32.max)), to: file)
         return GeneratedSound.sceneSound(file: file, prompt: text, duration: duration, kind: kind)
+    }
+
+    /// Music from Lyria through the Gemini API: paid, so the picker asks first and shows the price.
+    func makeWithLyria(prompt: String, model: LyriaMusic.Model, apiKey: String, storyFolder: URL) async throws -> SceneSound {
+        guard !isBusy else { throw SoundGeneratorError.busy }
+        guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw SoundGeneratorError.noPrompt }
+        phase = .cloud
+        defer { phase = .idle }
+        return try await LyriaMusic(apiKey: apiKey, model: model).make(prompt: prompt, storyFolder: storyFolder)
     }
 
     /// Frees the model's memory (about 3.5 GB) before heavy work such as Wan.
@@ -53,21 +69,22 @@ final class SoundGenerator {
     }
 
     /// Deletes the downloaded model; it downloads again the next time a sound is made.
-    func removeModel() async {
+    func removeModel(_ kind: SoundKind) async {
         await maker.unload()
-        try? FileManager.default.removeItem(at: Self.modelFolder)
-        isDownloaded = Self.modelIsOnDisk
+        try? FileManager.default.removeItem(at: Self.modelFolder(kind))
+        if !Self.modelIsOnDisk(kind) { downloaded.remove(kind) }
     }
 
-    /// Where mlx-audio keeps the model: `~/.cache/huggingface/hub/mlx-audio/mlx-community_stable-audio-3-small-sfx`.
-    nonisolated static var modelFolder: URL {
+    /// Where mlx-audio keeps a model: `~/.cache/huggingface/hub/mlx-audio/mlx-community_stable-audio-3-small-sfx`.
+    nonisolated static func modelFolder(_ kind: SoundKind) -> URL {
         HubCache.default.cacheDirectory
             .appendingPathComponent("mlx-audio", isDirectory: true)
-            .appendingPathComponent(GeneratedSound.effectsModel.replacingOccurrences(of: "/", with: "_"), isDirectory: true)
+            .appendingPathComponent(GeneratedSound.model(for: kind).replacingOccurrences(of: "/", with: "_"),
+                                    isDirectory: true)
     }
 
-    nonisolated static var modelIsOnDisk: Bool {
-        let folder = modelFolder
+    nonisolated static func modelIsOnDisk(_ kind: SoundKind) -> Bool {
+        let folder = modelFolder(kind)
         let fm = FileManager.default
         return fm.fileExists(atPath: folder.appendingPathComponent("config.json").path)
             && fm.fileExists(atPath: folder.appendingPathComponent("model.safetensors").path)
@@ -76,25 +93,24 @@ final class SoundGenerator {
 
 /// Holds the model off the main thread: making a sound takes a few seconds of GPU work.
 private actor SoundMaker {
-    /// How the model is known to `ModelMemory`.
-    static let name = "Stable Audio 3 (effects)"
-
     private var model: StableAudio3Model?
+    private(set) var loadedRepo: String?
 
-    var isLoaded: Bool { model != nil }
-
-    func load(progress: @escaping @MainActor @Sendable (Double) -> Void) async throws {
-        guard model == nil else { return }
-        // On a 16 GB Mac the story model makes room first.
-        await ModelMemory.shared.willLoad(Self.name)
-        guard let repo = Repo.ID(rawValue: GeneratedSound.effectsModel) else { throw SoundGeneratorError.noModel }
+    /// Loads one model; the other one (effects or music) leaves memory first.
+    func load(_ name: String, progress: @escaping @MainActor @Sendable (Double) -> Void) async throws {
+        guard loadedRepo != name else { return }
+        await unload()
+        // On a 16 GB Mac the story model makes room first. Each model is known to ModelMemory by its repo.
+        await ModelMemory.shared.willLoad(name)
+        guard let repo = Repo.ID(rawValue: name) else { throw SoundGeneratorError.noModel }
         let cache = HubCache.default
         let folder = try await ModelUtils.resolveOrDownloadModel(
             client: HubClient(cache: cache), cache: cache, repoID: repo, requiredExtension: "safetensors",
             progressHandler: { value in progress(value.fractionCompleted) })
         await progress(1)
         model = try await StableAudio3Model.fromModelDirectory(folder)
-        await ModelMemory.shared.didLoad(Self.name) { [weak self] in await self?.unload() }
+        loadedRepo = name
+        await ModelMemory.shared.didLoad(name) { [weak self] in await self?.unload() }
     }
 
     func make(prompt: String, duration: Double, seed: UInt64, to url: URL) throws {
@@ -110,9 +126,10 @@ private actor SoundMaker {
     }
 
     func unload() async {
-        guard model != nil else { return }
+        guard let repo = loadedRepo else { return }
         model = nil
-        await ModelMemory.shared.didUnload(Self.name)
+        loadedRepo = nil
+        await ModelMemory.shared.didUnload(repo)
     }
 }
 

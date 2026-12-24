@@ -6,10 +6,19 @@ import Foundation
 public enum GeneratedSound {
     /// The sound-effects model: Stable Audio 3 Small SFX, converted to MLX. About 3.5 GB on disk.
     public static let effectsModel = "mlx-community/stable-audio-3-small-sfx"
+    /// Its twin trained on music: same size, same code, a separate download.
+    public static let musicModel = "mlx-community/stable-audio-3-small-music"
     public static let modelName = "Stable Audio 3 Small"
     public static let modelBytes: Int64 = 3_492_000_000
-    /// Lengths offered in the picker. The model can make up to 120 s; scene sounds loop, so short is enough.
-    public static let durations: [Double] = [3, 5, 10, 20]
+
+    public static func model(for kind: SoundKind) -> String {
+        kind == .music ? musicModel : effectsModel
+    }
+
+    /// Lengths offered in the picker. The model can make up to 120 s; sounds and music loop, so short is enough.
+    public static func durations(for kind: SoundKind) -> [Double] {
+        kind == .music ? [15, 30, 60] : [3, 5, 10, 20]
+    }
 
     /// Writes interleaved samples (L R L R …, -1…1) as a 16-bit WAV file.
     public static func writeWAV(interleaved samples: [Float], channels: Int, sampleRate: Double, to url: URL) throws {
@@ -46,22 +55,22 @@ public enum GeneratedSound {
     }
 
     /// `<story>/Sounds/made-rain-on-a-tin-roof-1735080000.wav`
-    public static func fileURL(in storyFolder: URL, prompt: String, date: Date = Date()) -> URL {
+    public static func fileURL(in storyFolder: URL, prompt: String, date: Date = Date(), fileExtension: String = "wav") -> URL {
         let words = prompt.lowercased()
             .components(separatedBy: CharacterSet.alphanumerics.inverted)
             .filter { !$0.isEmpty }
             .prefix(6)
             .joined(separator: "-")
         let name = "made-\(words.isEmpty ? "sound" : String(words.prefix(48)))-\(Int(date.timeIntervalSince1970))"
-        return storyFolder.appendingPathComponent("Sounds", isDirectory: true).appendingPathComponent("\(name).wav")
+        return storyFolder.appendingPathComponent("Sounds", isDirectory: true)
+            .appendingPathComponent("\(name).\(fileExtension)")
     }
 
     /// The scene sound for a generated file: the prompt is its title, the model its author.
-    public static func sceneSound(file: URL, prompt: String, duration: Double, kind: SoundKind,
-                                  model: String = effectsModel) -> SceneSound {
+    public static func sceneSound(file: URL, prompt: String, duration: Double, kind: SoundKind) -> SceneSound {
         let credit = SoundCredit(title: prompt.trimmingCharacters(in: .whitespacesAndNewlines),
                                  author: modelName, source: "Made on this Mac",
-                                 pageURL: URL(string: "https://huggingface.co/\(model)"),
+                                 pageURL: URL(string: "https://huggingface.co/\(model(for: kind))"),
                                  license: .generated)
         // Rain, wind and crowds should last the whole scene; a door or a bark plays once.
         return SceneSound(fileURL: file, duration: duration, volume: kind == .music ? 0.35 : 0.8,
