@@ -39,6 +39,8 @@ final class SoundGenerator {
             isDownloaded = true
         }
         phase = .generating
+        ModelMemory.shared.beginUse(SoundMaker.name)
+        defer { ModelMemory.shared.endUse(SoundMaker.name) }
         let file = GeneratedSound.fileURL(in: storyFolder, prompt: text)
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try await maker.make(prompt: text, duration: duration, seed: UInt64.random(in: 0...UInt64(UInt32.max)), to: file)
@@ -46,8 +48,8 @@ final class SoundGenerator {
     }
 
     /// Frees the model's memory (about 3.5 GB) before heavy work such as Wan.
-    func unload() {
-        Task { await maker.unload() }
+    func unload() async {
+        await maker.unload()
     }
 
     /// Deletes the downloaded model; it downloads again the next time a sound is made.
@@ -74,12 +76,17 @@ final class SoundGenerator {
 
 /// Holds the model off the main thread: making a sound takes a few seconds of GPU work.
 private actor SoundMaker {
+    /// How the model is known to `ModelMemory`.
+    static let name = "Stable Audio 3 (effects)"
+
     private var model: StableAudio3Model?
 
     var isLoaded: Bool { model != nil }
 
     func load(progress: @escaping @MainActor @Sendable (Double) -> Void) async throws {
         guard model == nil else { return }
+        // On a 16 GB Mac the story model makes room first.
+        await ModelMemory.shared.willLoad(Self.name)
         guard let repo = Repo.ID(rawValue: GeneratedSound.effectsModel) else { throw SoundGeneratorError.noModel }
         let cache = HubCache.default
         let folder = try await ModelUtils.resolveOrDownloadModel(
@@ -87,6 +94,7 @@ private actor SoundMaker {
             progressHandler: { value in progress(value.fractionCompleted) })
         await progress(1)
         model = try await StableAudio3Model.fromModelDirectory(folder)
+        await ModelMemory.shared.didLoad(Self.name) { [weak self] in await self?.unload() }
     }
 
     func make(prompt: String, duration: Double, seed: UInt64, to url: URL) throws {
@@ -101,9 +109,10 @@ private actor SoundMaker {
                                     sampleRate: Double(model.sampleRate), to: url)
     }
 
-    func unload() {
+    func unload() async {
+        guard model != nil else { return }
         model = nil
-        MLX.Memory.clearCache()
+        await ModelMemory.shared.didUnload(Self.name)
     }
 }
 
