@@ -1,6 +1,7 @@
 # Story Studio
 
 Story or images to localized video, fully on Apple devices: SwiftUI, AVFoundation, Vision, MLX.
+What it covers, topic by topic, with links to the code: [docs/TOPICS.md](docs/TOPICS.md).
 
 **Stage 1 — video engine.** A folder of pictures plus the text of each scene becomes a 1080p MP4 in
 16:9 and 9:16: the camera moves towards the main subject (Vision attention saliency), scenes are joined
