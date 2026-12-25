@@ -63,14 +63,18 @@ public enum PlaygroundStyle: String, CaseIterable, Identifiable, Sendable {
 
     /// Styles this Mac offers, for the picker.
     public static var available: [PlaygroundStyle] {
+        #if compiler(>=6.4) // Xcode 27, the first SDK with `.any`
         if #available(macOS 27.0, *) { return allCases }
+        #endif
         return allCases.filter { $0 != .any }
     }
 
     public var value: ImagePlaygroundStyle {
         switch self {
         case .any:
+            #if compiler(>=6.4)
             if #available(macOS 27.0, *) { return .any }
+            #endif
             return .illustration
         case .animation: return .animation
         case .illustration: return .illustration

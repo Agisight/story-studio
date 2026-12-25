@@ -78,15 +78,21 @@ private struct PlaygroundWindow: ViewModifier {
     }
 
     /// macOS 27 draws in the story's frame and can be told to change the picture rather than draw anew.
+    /// Built with Xcode 27 only (Swift 6.4): older SDKs don't have these options.
     @ViewBuilder
     private func sized(_ view: some View) -> some View {
+        #if compiler(>=6.4)
         if #available(macOS 27.0, *) {
             view.imagePlaygroundOptions(options)
         } else {
             view
         }
+        #else
+        view
+        #endif
     }
 
+    #if compiler(>=6.4)
     @available(macOS 27.0, *)
     private var options: ImagePlaygroundOptions {
         var options = ImagePlaygroundOptions()
@@ -99,6 +105,7 @@ private struct PlaygroundWindow: ViewModifier {
         }
         return options
     }
+    #endif
 }
 
 /// "Apple draws scene 3 of 6" over the window, and what to do once a window was closed without a picture.
