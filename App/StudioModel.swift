@@ -1,6 +1,5 @@
 import AppKit
 import CoreImage
-import ImagePlayground
 import Observation
 import StoryEngine
 import SwiftUI
@@ -29,6 +28,8 @@ final class StudioModel {
     /// Pictures being drawn per scene.
     private(set) var pictureJobs: [UUID: PictureJob] = [:]
     private(set) var isDrawingAll = false
+    /// Pictures waiting for Apple's Image Playground window, which opens for them one after another.
+    private(set) var pictureQueue = PictureQueue()
     let mlxSetup = MLXSetup()
     let downloadMeter = DownloadMeter()
     let modelStore = ModelStore()
@@ -732,6 +733,7 @@ final class StudioModel {
         let id = project.scenes[index].id
         pictureTasks[id]?.cancel()
         generationTasks[id]?.cancel()
+        pictureQueue.remove(scene: id)
         withAnimation(.smooth) {
             self.project?.scenes.remove(at: index)
             prepared.remove(at: index)
@@ -742,12 +744,22 @@ final class StudioModel {
 
     func isDrawing(_ index: Int) -> Bool {
         guard let id = project?.scenes[safe: index]?.id else { return false }
-        return pictureJobs[id] != nil
+        return pictureJobs[id] != nil || pictureQueue.contains(scene: id)
     }
+
+    /// Pictures are drawn in Apple's Image Playground window rather than by a model on this Mac.
+    var drawsWithApple: Bool { animation.pictureKind == .imagePlayground }
 
     func drawPictures(forScene index: Int) {
         guard let scene = project?.scenes[index], pictureJobs[scene.id] == nil else { return }
         let id = scene.id
+        if drawsWithApple {
+            Task {
+                guard let index = self.index(of: id), let brief = await appleBrief(forScene: index) else { return }
+                drawWithApple([brief])
+            }
+            return
+        }
         pictureTasks[id] = Task { await drawPictures(sceneID: id) }
     }
 
@@ -759,6 +771,16 @@ final class StudioModel {
             $0.isPlaceholder && pictureJobs[$0.id] == nil && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }.map(\.id)
         guard !ids.isEmpty else { return }
+        if drawsWithApple {
+            Task {
+                var briefs: [PictureBrief] = []
+                for id in ids {
+                    if let index = index(of: id), let brief = await appleBrief(forScene: index) { briefs.append(brief) }
+                }
+                drawWithApple(briefs)
+            }
+            return
+        }
         isDrawingAll = true
         drawAllTask = Task {
             defer { isDrawingAll = false }
@@ -809,16 +831,10 @@ final class StudioModel {
             })
         } catch is CancellationError {
             return
-        } catch ImageCreator.Error.notSupported, ImageCreator.Error.unavailable {
-            // Drawing in the background can be refused where the Image Playground window still works.
-            playgroundFallback = id
         } catch {
             if !Task.isCancelled { sceneErrors[id] = error.localizedDescription }
         }
     }
-
-    /// A scene whose Image Playground window should open because drawing in the background was refused.
-    var playgroundFallback: UUID?
 
     private func addVariant(_ url: URL, toScene id: UUID, select: Bool = false) {
         guard let index = index(of: id), let scene = project?.scenes[index] else { return }
@@ -838,21 +854,108 @@ final class StudioModel {
         }
     }
 
-    /// The Image Playground sheet hands back a temporary file; keep a copy with the story.
-    func addPlaygroundResult(_ temporaryURL: URL, forScene index: Int) {
-        guard let project, let scene = project.scenes[safe: index] else { return }
+    // MARK: Drawing in Apple's window
+
+    /// What Apple's window gets for a scene: an English description, the story's hero and style, the frame
+    /// of the preview format and, unless it is a new picture, the scene's picture.
+    /// `prompt`: the agent's English description; nil draws from the scene's own description or text.
+    /// `keep`: true changes the picture that is there, false draws a new one, nil lets Apple decide.
+    func appleBrief(forScene index: Int, prompt: String? = nil, keep: Bool? = nil, batch: UUID? = nil,
+                    undoTitle: String? = nil) async -> PictureBrief? {
+        guard let project, let scene = project.scenes[safe: index] else { return nil }
+        let id = scene.id
+        let picture = scene.isPlaceholder || keep == false ? nil : scene.imageURL
+        var text = prompt?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        var source = picture
+        if text.isEmpty {
+            let description = scene.picturePrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+            let input = await PlaygroundInput.prepare(
+                text: description.isEmpty ? scene.text.trimmingCharacters(in: .whitespacesAndNewlines) : description,
+                title: nil, reference: picture, addSlideText: description.isEmpty)
+            if input.untranslated {
+                // The window still opens, with the hero and style, to type the rest in.
+                sceneErrors[id] = PlaygroundInput.translationHelp
+            } else {
+                text = input.text
+            }
+            source = input.reference
+        } else if let picture {
+            // A slide full of text is passed without its text, which the window would fail on.
+            source = await PlaygroundInput.prepare(text: "", title: nil, reference: picture, addSlideText: false).reference
+        }
+        // Words typed by hand may be in any language; the window reads only some.
+        let style = project.look.style.trimmingCharacters(in: .whitespaces).isEmpty ? animation.styleHint : project.look.style
+        let look = StoryLook(hero: await PlaygroundInput.english(project.look.hero) ?? "",
+                             style: await PlaygroundInput.english(style) ?? "")
+        let title = await PlaygroundInput.english(project.title)
+        guard let current = self.index(of: id) else { return nil }
+        let strategy: PictureBrief.Strategy = switch keep {
+        case true?: .edit
+        case false?: .new
+        case nil: .automatic
+        }
+        return PictureBrief(sceneID: id, sceneNumber: current + 1, prompt: text, look: look, title: title,
+                            source: source, strategy: strategy, frame: previewFormat.size,
+                            batch: batch, undoTitle: undoTitle)
+    }
+
+    func drawWithApple(_ briefs: [PictureBrief]) {
+        guard !briefs.isEmpty else { return }
+        for brief in briefs { sceneErrors[brief.sceneID] = nil }
+        withAnimation(.smooth) { pictureQueue.add(briefs) }
+    }
+
+    /// Apple's window gave back a picture (a temporary file): it is kept with the story and becomes
+    /// the scene's picture, as a new variant. Then the next window opens.
+    func applePictureCreated(_ temporaryURL: URL) {
+        guard let brief = pictureQueue.current else { return }
+        defer { withAnimation(.smooth) { _ = pictureQueue.finish() } }
+        guard let project, let index = index(of: brief.sceneID), var state = editState else { return }
         let folder = project.folderURL.appendingPathComponent("Generated", isDirectory: true)
-        let url = folder.appendingPathComponent(String(format: "scene-%02d-playground-%d.%@", index + 1,
-                                                       Int(Date().timeIntervalSince1970),
+        let url = folder.appendingPathComponent(String(format: "scene-%02d-apple-%d.%@", index + 1,
+                                                       Int(Date().timeIntervalSince1970 * 1000),
                                                        temporaryURL.pathExtension.isEmpty ? "png" : temporaryURL.pathExtension))
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try FileManager.default.copyItem(at: temporaryURL, to: url)
         } catch {
-            errorMessage = error.localizedDescription
+            sceneErrors[brief.sceneID] = error.localizedDescription
             return
         }
-        addVariant(url, toScene: scene.id, select: true)
+        let before = state
+        var scene = state.project.scenes[index]
+        // The picture before stays as the first variant, to go back to by hand.
+        if scene.variants.isEmpty, !scene.isPlaceholder { scene.variants.append(scene.imageURL) }
+        scene.variants.append(url)
+        scene.imageURL = url
+        scene.isPlaceholder = false
+        state.project.scenes[index] = scene
+        withAnimation(.smooth) { editState = state }
+        if let title = brief.undoTitle {
+            voice.recordPicture(title: title, batch: brief.batch, before: before, after: state)
+        }
+        if currentSceneIndex != index { select(index) }
+    }
+
+    /// The window was closed without a picture. With more scenes to draw, the rest waits for the person.
+    func applePictureCancelled() {
+        withAnimation(.smooth) { pictureQueue.cancelCurrent() }
+    }
+
+    func continueApplePictures() {
+        withAnimation(.smooth) { pictureQueue.resume() }
+    }
+
+    func stopApplePictures() {
+        withAnimation(.smooth) { pictureQueue.stop() }
+    }
+
+    /// The hero and style typed by hand; they go into every picture Apple draws for the story.
+    func setLook(hero: String? = nil, style: String? = nil) {
+        guard project != nil else { return }
+        if let hero { project?.look.hero = hero }
+        if let style { project?.look.style = style }
+        scheduleSave()
     }
 
     /// Prepares a scene's picture again after it was switched to another file.

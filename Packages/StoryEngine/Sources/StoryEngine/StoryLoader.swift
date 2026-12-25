@@ -50,6 +50,8 @@ public enum StoryLoader {
         let folder = project.folderURL
         let manifest = Manifest(title: project.title, languages: project.languages.isEmpty ? nil : project.languages,
                                 music: project.music.map { Manifest.Sound($0, in: folder) },
+                                hero: project.look.hero.isBlank ? nil : project.look.hero,
+                                style: project.look.style.isBlank ? nil : project.look.style,
                                 scenes: project.scenes.map { scene in
             Manifest.Entry(
                 image: relativePath(scene.imageURL, in: folder),
@@ -146,7 +148,8 @@ public enum StoryLoader {
             return scene
         }
         return StoryProject(title: manifest.title ?? folder.lastPathComponent, folderURL: folder, scenes: scenes,
-                            languages: manifest.languages ?? [], music: manifest.music?.value(in: folder))
+                            languages: manifest.languages ?? [], music: manifest.music?.value(in: folder),
+                            look: StoryLook(hero: manifest.hero ?? "", style: manifest.style ?? ""))
     }
 }
 
@@ -254,5 +257,8 @@ private struct Manifest: Codable {
     var title: String?
     var languages: [String]?
     var music: Sound?
+    /// The story's hero and picture style (StoryLook).
+    var hero: String?
+    var style: String?
     var scenes: [Entry]
 }

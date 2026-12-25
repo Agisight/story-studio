@@ -75,6 +75,15 @@ public enum EditCommand: Equatable, Sendable {
     case translate(String)
     /// Repaints what is selected in the picture, keeping its folds and shadows. The new picture is a new variant.
     case recolor(PaintColor)
+    /// Opens Apple's Image Playground window filled in with an English description of the picture.
+    /// `keep`: change the scene's picture ("add a hood") instead of drawing a new one.
+    /// The person confirms the result there; it becomes a new variant.
+    case draw(scene: Int?, prompt: String, keep: Bool)
+    /// Draws scene after scene with the same hero and style. `prompts` are the agent's descriptions
+    /// by scene number; a scene without one is drawn from its text. `onlyMissing`: only scenes without a picture.
+    case drawStory(prompts: [Int: String], onlyMissing: Bool)
+    /// The hero and style every picture of the story shares. Only the values that are set change.
+    case look(hero: String?, style: String?)
     case show(scene: Int)
     case play
     case stop
@@ -236,6 +245,29 @@ extension EditCommand {
             guard let name = (fields["color"] ?? fields["colour"] ?? fields["to"])?.string,
                   let colour = PaintColor(spoken: name) else { return nil }
             self = .recolor(colour)
+        case "draw", "redraw", "picture", "drawpicture", "editpicture", "changepicture":
+            guard let prompt = (fields["prompt"] ?? fields["picture"] ?? fields["description"])?.string?.trimmed,
+                  !prompt.isEmpty else { return nil }
+            if scope == .story {
+                self = .drawStory(prompts: [:], onlyMissing: false)
+                return
+            }
+            let editing = ["editpicture", "changepicture"].contains(Self.simplified(name))
+            self = .draw(scene: scene, prompt: prompt, keep: fields["keep"]?.bool ?? editing)
+        case "drawstory", "drawall", "drawscenes", "drawmissing":
+            var prompts: [Int: String] = [:]
+            for entry in fields["scenes"]?.array ?? [] {
+                guard let number = (entry["scene"] ?? entry["number"])?.int, number > 0,
+                      let prompt = (entry["prompt"] ?? entry["picture"])?.string?.trimmed, !prompt.isEmpty else { continue }
+                prompts[number] = prompt
+            }
+            self = .drawStory(prompts: prompts,
+                              onlyMissing: fields["missing"]?.bool ?? (Self.simplified(name) == "drawmissing"))
+        case "look", "hero", "style", "setlook", "sethero", "setstyle":
+            let hero = (fields["hero"] ?? (Self.simplified(name).hasSuffix("hero") ? fields["text"] : nil))?.string?.trimmed
+            let style = (fields["art"] ?? fields["style"] ?? (Self.simplified(name).hasSuffix("style") ? fields["text"] : nil))?.string?.trimmed
+            guard hero != nil || style != nil else { return nil }
+            self = .look(hero: hero, style: style)
         case "show", "goto", "go":
             guard let scene else { return nil }
             self = .show(scene: scene)

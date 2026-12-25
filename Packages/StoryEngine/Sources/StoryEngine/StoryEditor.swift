@@ -131,7 +131,13 @@ public struct StoryEditor: Sendable {
                 return Change(summary: "Scene \(index + 1): sounds removed")
             }
 
-        case .live, .addSound, .translate, .recolor, .show, .play, .stop, .undo:
+        case .look(let hero, let style):
+            if let hero { project.look.hero = hero }
+            if let style { project.look.style = style }
+            let parts = [hero.map { "hero “\($0)”" }, style.map { "style “\($0)”" }].compactMap { $0 }
+            return Change(summary: "Story pictures: " + parts.joined(separator: ", "))
+
+        case .live, .addSound, .translate, .recolor, .draw, .drawStory, .show, .play, .stop, .undo:
             return nil
         }
     }
@@ -291,6 +297,8 @@ public struct StoryEditStep: Sendable {
         shift(&now.transition, old.transition, new.transition)
         shift(&now.shownLanguage, old.shownLanguage, new.shownLanguage)
         shift(&now.project.music, old.project.music, new.project.music)
+        shift(&now.project.look.hero, old.project.look.hero, new.project.look.hero)
+        shift(&now.project.look.style, old.project.look.style, new.project.look.style)
         now.project.languages.removeAll { old.project.languages.contains($0) && !new.project.languages.contains($0) }
         now.project.languages += new.project.languages.filter {
             !old.project.languages.contains($0) && !now.project.languages.contains($0)
@@ -341,7 +349,7 @@ public struct StoryEditStep: Sendable {
 
     private static func isSame(_ a: State, _ b: State) -> Bool {
         a.transition == b.transition && a.shownLanguage == b.shownLanguage
-            && a.project.music == b.project.music && a.project.languages == b.project.languages
+            && a.project.music == b.project.music && a.project.look == b.project.look && a.project.languages == b.project.languages
             && zip(a.project.scenes, b.project.scenes).allSatisfy { a, b in
                 a.id == b.id && a.text == b.text && a.duration == b.duration && a.transition == b.transition
                     && a.camera == b.camera && a.framing == b.framing && a.isLive == b.isLive

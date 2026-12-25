@@ -97,6 +97,8 @@ public struct EditContext: Sendable {
                 + (project.languages.isEmpty ? "" : ", also in: \(project.languages.joined(separator: ", "))")
                 + (shownLanguage.map { ", shown now: \($0)" } ?? "")
                 + (project.music.map { ", music: “\($0.credit.title)” volume \(Self.short($0.volume))" } ?? ""),
+            "Hero of the pictures: " + (project.look.hero.isBlank ? "not set" : "“\(project.look.hero)”")
+                + ", style: " + (project.look.style.isBlank ? "not set" : "“\(project.look.style)”"),
             "On screen: scene \(sceneIndex + 1)",
             "Selected: " + selectedLine,
             "Scenes:",
@@ -136,6 +138,8 @@ public struct EditContext: Sendable {
             parts.append("camera " + (isManual ? "framed by hand" : timing.camera.rawValue))
             if index > 0 { parts.append("transition \(timing.transition.rawValue)") }
         }
+        if scene.isPlaceholder { parts.append("needs a picture") }
+        if !scene.picturePrompt.isBlank { parts.append("picture shows: “\(told(scene.picturePrompt, scene: index))”") }
         if scene.isLive { parts.append("living picture on") }
         if !scene.stickers.isEmpty {
             parts.append("emoji: " + scene.stickers.map { describe($0, scene: index) }.joined(separator: "; "))
@@ -190,6 +194,10 @@ public enum EditPrompt {
         {"do":"remove_sound"}
         {"do":"translate","language":"de"} adds a language to the story and shows it
         {"do":"recolor","color":"red"} repaints the selected part of the picture (clothes, hair, an object), keeping folds and shadows; color is an English name (red, dark red, orange, yellow, gold, green, dark green, light green, teal, blue, light blue, navy, purple, violet, pink, brown, beige, white, gray, black) or a hex code like "#8a2be2"
+        {"do":"draw","prompt":"a red fox walks through a snowy pine forest at dusk, tracks behind her"} draws a new picture for the scene in Apple's Image Playground; prompt is English: who, doing what, where, light and time of day
+        {"do":"draw","prompt":"the fox now wears a green hooded cloak","keep":true} changes the scene's picture: adds, removes or changes things in it
+        {"do":"draw_story","scenes":[{"scene":1,"prompt":"..."},{"scene":2,"prompt":"..."}]} draws the scenes one after another with the same hero and style; "missing":true only the scenes that need a picture
+        {"do":"look","hero":"a small red fox with a green scarf","art":"soft watercolor, warm light"} the hero and the style shared by every picture of the story; English; set only what the user names
         {"do":"show","scene":3} go to a scene; {"do":"play"}; {"do":"stop"}; {"do":"undo"} takes back the last change
         """
 
@@ -197,7 +205,10 @@ public enum EditPrompt {
         - "scene" is a scene number. Leave it out for the scene on screen. "scene":0 is the whole story (for transition and sounds).
         - "this", "it", "here" mean what is Selected; if nothing is selected, the scene on screen. A selected place in the picture is made bigger with the camera ("move":"selection"), a selected emoji with "scale".
         - x goes from 0 (left) to 1 (right), y from 0 (bottom) to 1 (top). To put something at the selected place, copy its x and y.
-        - Only "recolor" changes the picture itself, and only what is Selected. The app can't draw new things into a picture, remove them or change their shape: say so. If nothing is selected, ask the user to click the part first.
+        - Colour of a selected part ("make the cloak red") is "recolor": instant, on this Mac. If nothing is selected for it, ask the user to click the part first.
+        - Every other change to a picture, and every new picture, is "draw": "keep":true to change the picture that is there, without it for a new one. The user sees Apple's window and confirms the picture there.
+        - A draw prompt is one concrete English sentence of what is seen. Name the hero the way "Hero of the pictures" says, without repeating their looks, and leave out the style and the frame: the app adds them. No text or letters in the picture, no real people's names.
+        - "Draw the whole story" is "draw_story" with a prompt for every scene, made from its text. When the user describes the hero or the look, add "look" before it.
         - Do only what was asked, with as few edits as possible.
         """
 
@@ -214,6 +225,10 @@ public enum EditPrompt {
         {"say":"Лиса стала больше и прыгает.","edits":[{"do":"change_emoji","id":"e1","scale":1.5,"motion":"bounce"}]}
         Example. Selected: a place in the picture. The user says: zoom in here
         {"say":"The camera now moves in on that spot.","edits":[{"do":"camera","move":"selection"}]}
+        Example. Hero of the pictures: “a small red fox”. The user says: нарисуй лису в зимнем лесу
+        {"say":"Открываю окно Apple: лиса в зимнем лесу.","edits":[{"do":"draw","prompt":"the small red fox stands among snowy fir trees in a quiet winter forest, soft morning light"}]}
+        Example. The user says: добавь ей капюшон
+        {"say":"Открываю окно Apple: добавляю капюшон.","edits":[{"do":"draw","prompt":"the fox wears a warm hood","keep":true}]}
         Example. Selected: a part of the picture, looks like: cloak. The user says: перекрась плащ в бордовый
         {"say":"Плащ теперь бордовый.","edits":[{"do":"recolor","color":"dark red"}]}
         """

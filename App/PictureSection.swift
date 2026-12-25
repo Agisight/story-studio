@@ -7,13 +7,12 @@ import SwiftUI
 struct PictureSection: View {
     @Environment(StudioModel.self) private var model
     @Environment(\.supportsImagePlayground) private var supportsImagePlayground
-    @State private var showsPlayground = false
-    @State private var playgroundInput: PlaygroundInput?
     let index: Int
     let scene: StoryScene
 
     private var job: StudioModel.PictureJob? { model.pictureJobs[scene.id] }
     private var pending: Int { job.map { max($0.expected - $0.received, 0) } ?? 0 }
+    private var isWithApple: Bool { model.pictureQueue.contains(scene: scene.id) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -31,20 +30,17 @@ struct PictureSection: View {
                 if job != nil {
                     ProgressView().controlSize(.small)
                     Button("Cancel") { model.cancelPictures(forScene: index) }
+                } else if isWithApple {
+                    Text(model.pictureQueue.current?.sceneID == scene.id ? "In Apple's window" : "Waiting for Apple's window")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 } else {
                     Button(scene.isPlaceholder ? "Draw" : "Redraw", systemImage: "paintbrush") {
                         model.drawPictures(forScene: index)
                     }
                     // Stays enabled without text: pressing it says to write the scene text first.
-                    .disabled(!model.isReady)
-                    .help("Draw \(model.animation.variantCount) pictures from the scene text with \(model.animation.pictureKind.title)")
-
-                    Button("Image Playground…", systemImage: "sparkles.rectangle.stack") { openPlayground() }
-                        .labelStyle(.iconOnly)
-                        .disabled(!supportsImagePlayground || !model.isReady)
-                        .help(supportsImagePlayground
-                              ? "Open Image Playground to try ideas by hand"
-                              : "Image Playground needs Apple Intelligence turned on")
+                    .disabled(!model.isReady || (model.drawsWithApple && !supportsImagePlayground))
+                    .help(drawHelp)
                 }
             }
             .font(.callout)
@@ -84,62 +80,16 @@ struct PictureSection: View {
                 }
             }
         }
-        .onChange(of: model.playgroundFallback) { _, id in
-            guard id == scene.id else { return }
-            model.playgroundFallback = nil
-            openPlayground()
-        }
-        .onAppear {
-            guard model.playgroundFallback == scene.id else { return }
-            model.playgroundFallback = nil
-            openPlayground()
-        }
-        .modifier(PlaygroundSheet(isPresented: $showsPlayground, input: playgroundInput,
-                                  styleHint: model.animation.styleHint) { url in
-            model.addPlaygroundResult(url, forScene: index)
-        })
     }
 
-    /// Translates the text and checks the picture first, so the sheet gets nothing it would fail on.
-    private func openPlayground() {
-        let description = scene.picturePrompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        let text = description.isEmpty ? scene.text.trimmingCharacters(in: .whitespacesAndNewlines) : description
-        let reference = scene.isPlaceholder ? nil : scene.imageURL
-        let title = model.project?.title
-        Task {
-            playgroundInput = await PlaygroundInput.prepare(text: text, title: title, reference: reference,
-                                                            addSlideText: description.isEmpty)
-            showsPlayground = true
+    private var drawHelp: String {
+        guard model.drawsWithApple else {
+            return "Draw \(model.animation.variantCount) pictures from the scene text with \(model.animation.pictureKind.title)"
         }
-    }
-}
-
-/// The interactive Image Playground sheet, seeded with the scene text (in a language it reads) and,
-/// unless it is a slide full of text, the scene picture.
-private struct PlaygroundSheet: ViewModifier {
-    @Binding var isPresented: Bool
-    let input: PlaygroundInput?
-    let styleHint: String
-    let onImage: (URL) -> Void
-
-    private var concepts: [ImagePlaygroundConcept] {
-        var concepts: [ImagePlaygroundConcept] = []
-        // Untranslated text would only make the sheet fail; it opens empty for typing instead.
-        if let input, !input.text.isEmpty, !input.untranslated {
-            concepts.append(.extracted(from: input.text, title: input.title))
-        }
-        if !styleHint.isEmpty { concepts.append(.text(styleHint)) }
-        return concepts
-    }
-
-    func body(content: Content) -> some View {
-        if let reference = input?.reference {
-            content.imagePlaygroundSheet(isPresented: $isPresented, concepts: concepts,
-                                         sourceImageURL: reference, onCompletion: onImage)
-        } else {
-            content.imagePlaygroundSheet(isPresented: $isPresented, concepts: concepts,
-                                         sourceImage: nil, onCompletion: onImage)
-        }
+        guard supportsImagePlayground else { return "Image Playground needs Apple Intelligence turned on" }
+        return scene.isPlaceholder
+            ? "Open Apple's Image Playground with the scene's description, the story's hero and style"
+            : "Open Apple's Image Playground with this picture, to draw it again or change it there"
     }
 }
 

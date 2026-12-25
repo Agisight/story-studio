@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 import ImageIO
-import ImagePlayground
 import NaturalLanguage
 import Translation
 import Vision
@@ -52,7 +51,7 @@ public struct PlaygroundInput: Sendable, Equatable {
 
     /// The text itself when Image Playground reads it, an English translation when the languages are
     /// installed for Apple Translate, nil when neither works.
-    static func english(_ text: String) async -> String? {
+    public static func english(_ text: String) async -> String? {
         let recognizer = NLLanguageRecognizer()
         recognizer.processString(text)
         guard let language = recognizer.dominantLanguage else { return text }
@@ -118,28 +117,6 @@ public struct PlaygroundInput: Sendable, Equatable {
 
     public static let translationHelp = """
         Image Playground doesn't read this language. Add English and your language in System Settings → General → \
-        Language & Region → Translation Languages, and the app translates the scene text for it. Or write the scene in English.
+        Language & Region → Translation Languages, and the app translates the scene text for it. Or write what to draw in English.
         """
-
-    /// Apple's error, in words that say what to do.
-    public static func explain(_ error: Error) -> String? {
-        guard let error = error as? ImageCreator.Error else { return nil }
-        switch error {
-        case .unsupportedLanguage:
-            return translationHelp
-        case .unsupportedInputImage:
-            return "Image Playground can't build on this picture. Draw from the text only."
-        case .conceptsRequirePersonIdentity, .faceInImageTooSmall:
-            return "Image Playground needs a clear photo of the person for this. Describe the scene without a real person."
-        case .notSupported, .unavailable:
-            // The app opens the Image Playground window instead, which works where drawing in the background doesn't.
-            return nil
-        case .backgroundCreationForbidden:
-            return "Image Playground draws only while Story Studio is in front. Keep the window open and try again."
-        case .creationCancelled:
-            return nil
-        default:
-            return "Image Playground couldn't draw this scene. Try simpler words: who is in the picture, where, and what they do."
-        }
-    }
 }

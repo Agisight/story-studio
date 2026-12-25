@@ -44,84 +44,41 @@ public protocol SceneImageGenerator: Sendable {
                   status: @escaping @Sendable (String) -> Void) async throws
 }
 
-// MARK: - Apple Image Playground (ImageCreator)
+// MARK: - Apple Image Playground
 
+/// The style Apple's Image Playground window starts with; the person can switch it there.
+/// Pictures are drawn only in that window: `ImageCreator`, which drew without it, stops working in macOS 27.
 public enum PlaygroundStyle: String, CaseIterable, Identifiable, Sendable {
+    /// Apple picks, which allows more natural looks (macOS 27).
+    case any
     case animation, illustration, sketch
 
     public var id: String { rawValue }
-    public var title: String { rawValue.capitalized }
-
-    var value: ImagePlaygroundStyle {
+    public var title: String {
         switch self {
-        case .animation: .animation
-        case .illustration: .illustration
-        case .sketch: .sketch
-        }
-    }
-}
-
-/// Programmatic Image Playground: no sheet, so a whole story can be drawn in one go.
-/// One `ImageCreator` is created lazily and reused for every scene.
-public final class PlaygroundImageGenerator: SceneImageGenerator, @unchecked Sendable {
-    public let style: PlaygroundStyle
-    private let lock = NSLock()
-    private var creator: ImageCreator?
-
-    public init(style: PlaygroundStyle) {
-        self.style = style
-    }
-
-    private func sharedCreator() async throws -> ImageCreator {
-        if let existing = lock.withLock({ creator }) { return existing }
-        let created = try await ImageCreator()
-        lock.withLock { creator = created }
-        return created
-    }
-
-    public func generate(_ request: ImageRequest, onImage: @escaping @Sendable (URL) -> Void,
-                         status: @escaping @Sendable (String) -> Void) async throws {
-        status("Starting Image Playground…")
-        let creator = try await sharedCreator()
-        let style = style.value
-        guard creator.availableStyles.contains(where: { $0.id == style.id }) else {
-            throw AnimationError.notConfigured("Image Playground style “\(self.style.title)” isn't available on this Mac.")
-        }
-
-        status("Reading the scene…")
-        let input = await PlaygroundInput.prepare(text: request.text, title: request.title, reference: request.reference,
-                                                  addSlideText: !request.isDescription)
-        if input.untranslated { throw AnimationError.notConfigured(PlaygroundInput.translationHelp) }
-
-        try FileManager.default.createDirectory(at: request.outputFolder, withIntermediateDirectories: true)
-        do {
-            try await draw(input, request: request, creator: creator, style: style, onImage: onImage, status: status)
-        } catch ImageCreator.Error.unsupportedInputImage where input.reference != nil {
-            // The picture can't be built on: draw from the text alone.
-            var textOnly = input
-            textOnly.reference = nil
-            try await draw(textOnly, request: request, creator: creator, style: style, onImage: onImage, status: status)
-        } catch {
-            if let explained = PlaygroundInput.explain(error) { throw AnimationError.notConfigured(explained) }
-            throw error
+        case .any: "Any (Apple picks)"
+        default: rawValue.capitalized
         }
     }
 
-    private func draw(_ input: PlaygroundInput, request: ImageRequest, creator: ImageCreator, style: ImagePlaygroundStyle,
-                      onImage: @escaping @Sendable (URL) -> Void, status: @escaping @Sendable (String) -> Void) async throws {
-        var concepts: [ImagePlaygroundConcept] = [.extracted(from: input.text, title: input.title)]
-        if !request.styleHint.isEmpty { concepts.append(.text(request.styleHint)) }
-        if let reference = input.reference, let concept = ImagePlaygroundConcept.image(reference) {
-            concepts.append(concept)
-        }
-        var number = 0
-        status("Drawing \(request.count) variants…")
-        for try await created in creator.images(for: concepts, style: style, limit: request.count) {
-            number += 1
-            let url = request.fileURL(number)
-            try PNGFile.write(created.cgImage, to: url)
-            onImage(url)
-            status("Drew \(number) of \(request.count)")
+    /// Styles this Mac offers, for the picker.
+    public static var available: [PlaygroundStyle] {
+        #if compiler(>=6.4) // Xcode 27, the first SDK with `.any`
+        if #available(macOS 27.0, *) { return allCases }
+        #endif
+        return allCases.filter { $0 != .any }
+    }
+
+    public var value: ImagePlaygroundStyle {
+        switch self {
+        case .any:
+            #if compiler(>=6.4)
+            if #available(macOS 27.0, *) { return .any }
+            #endif
+            return .illustration
+        case .animation: return .animation
+        case .illustration: return .illustration
+        case .sketch: return .sketch
         }
     }
 }

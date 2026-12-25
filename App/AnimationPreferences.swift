@@ -87,7 +87,6 @@ final class AnimationPreferences {
     var sdComputeUnits: String { didSet { defaults.set(sdComputeUnits, forKey: "picture.sdComputeUnits") } }
 
     /// Kept between calls so Image Playground's creator is set up once per session.
-    @ObservationIgnored private var playgroundGenerator: PlaygroundImageGenerator?
 
     init() {
         kind = AnimatorKind(rawValue: defaults.string(forKey: "animation.kind") ?? "") ?? .mlxVideo
@@ -108,7 +107,8 @@ final class AnimationPreferences {
         wanVariant = WanModelInstaller.Variant(rawValue: defaults.string(forKey: "animation.wanVariant") ?? "") ?? .ti2v5B
 
         pictureKind = PictureGeneratorKind(rawValue: defaults.string(forKey: "picture.kind") ?? "") ?? .imagePlayground
-        playgroundStyle = PlaygroundStyle(rawValue: defaults.string(forKey: "picture.style") ?? "") ?? .illustration
+        playgroundStyle = PlaygroundStyle(rawValue: defaults.string(forKey: "picture.style") ?? "")
+            .flatMap { PlaygroundStyle.available.contains($0) ? $0 : nil } ?? .illustration
         styleHint = defaults.string(forKey: "picture.styleHint") ?? ""
         variantCount = defaults.object(forKey: "picture.variantCount") as? Int ?? 3
         sdExecutable = defaults.string(forKey: "picture.sdExecutable")
@@ -120,20 +120,14 @@ final class AnimationPreferences {
         sdComputeUnits = defaults.string(forKey: "picture.sdComputeUnits") ?? "cpuAndGPU"
     }
 
+    /// The generator that draws on this Mac. Image Playground has none: it draws only in its own
+    /// window (`StudioModel.drawWithApple`).
     func makeImageGenerator() -> SceneImageGenerator {
-        switch pictureKind {
-        case .imagePlayground:
-            if let existing = playgroundGenerator, existing.style == playgroundStyle { return existing }
-            let generator = PlaygroundImageGenerator(style: playgroundStyle)
-            playgroundGenerator = generator
-            return generator
-        case .coreML:
-            func path(_ value: String) -> URL {
-                URL(fileURLWithPath: NSString(string: value.trimmingCharacters(in: .whitespaces)).expandingTildeInPath)
-            }
-            return CoreMLDiffusionGenerator(executable: path(sdExecutable), resources: path(sdResources),
-                                            isXL: sdIsXL, steps: sdSteps, computeUnits: sdComputeUnits)
+        func path(_ value: String) -> URL {
+            URL(fileURLWithPath: NSString(string: value.trimmingCharacters(in: .whitespaces)).expandingTildeInPath)
         }
+        return CoreMLDiffusionGenerator(executable: path(sdExecutable), resources: path(sdResources),
+                                        isXL: sdIsXL, steps: sdSteps, computeUnits: sdComputeUnits)
     }
 
     var supportsEndFrame: Bool { kind == .mlxVideo || kind == .gemini }

@@ -52,7 +52,8 @@ final class EditCommandTests: XCTestCase {
 
     /// The agents copy these lines, so the app must understand every one of them.
     func testEveryCommandInThePromptIsUnderstood() throws {
-        let examples = EditPrompt.commands.matches(of: #/\{"do"[^}]*\}/#).map { String($0.output) }
+        // One level of nesting: draw_story lists its scenes as objects.
+        let examples = EditPrompt.commands.matches(of: #/\{"do"(?:[^{}]|\{[^{}]*\})*\}/#).map { String($0.output) }
         XCTAssertGreaterThan(examples.count, 15)
         for example in examples {
             let value = try XCTUnwrap(JSONValue(example), example)

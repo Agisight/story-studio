@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "StoryEngine",
-    // Image Playground's ImageCreator needs macOS 15.4.
+    // Image Playground styles need macOS 15.4.
     platforms: [.macOS("15.4")],
     products: [
         .library(name: "StoryEngine", targets: ["StoryEngine"]),
