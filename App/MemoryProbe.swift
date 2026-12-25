@@ -4,7 +4,7 @@ import Foundation
 import MLX
 import StoryEngine
 
-/// Debug only: `StoryStudio --measure-memory` loads the story model, makes a sound and music, gets ready
+/// Debug only: `StoryStudio --measure-memory` loads the story model, makes a sound effect, gets ready
 /// for Wan as the app does, writes how much memory the app holds after each step, then quits.
 /// Output: $STORY_STUDIO_MEASURE_OUT or /tmp/story-studio-memory.json.
 @MainActor
@@ -35,8 +35,6 @@ enum MemoryProbe {
             note("after story split (Gemma)")
             _ = try await model.soundGenerator.make(prompt: "rain on a tin roof", duration: 3, kind: .effect, storyFolder: folder)
             note("after sound effect")
-            _ = try await model.soundGenerator.make(prompt: "calm piano melody", duration: 5, kind: .music, storyFolder: folder)
-            note("after music")
             note("what the Wan memory check sees (old app checks here)")
             await prepareForWan()
             try await Task.sleep(for: .seconds(2))
