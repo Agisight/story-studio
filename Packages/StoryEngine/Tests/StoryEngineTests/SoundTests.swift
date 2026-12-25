@@ -172,6 +172,37 @@ final class SoundTests: XCTestCase {
         XCTAssertTrue(credits.contains("Stability AI Community License"))
     }
 
+    func testLyriaRequestAndAnswer() throws {
+        let request = try LyriaMusic(apiKey: "KEY", model: .song).request(prompt: "Calm piano for a fairy tale")
+        XCTAssertEqual(request.url?.absoluteString, "https://generativelanguage.googleapis.com/v1beta/interactions")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "x-goog-api-key"), "KEY")
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(request.httpBody)) as? [String: String])
+        XCTAssertEqual(body["model"], "lyria-3.5")
+        XCTAssertEqual(body["input"], "Calm piano for a fairy tale. Instrumental only, no vocals.")
+        XCTAssertEqual(LyriaMusic.prompt(from: "A folk song with vocals"), "A folk song with vocals")
+        XCTAssertEqual(LyriaMusic.Model.clip.priceText, "$0.04")
+
+        let mp3 = Data([0x49, 0x44, 0x33, 0x04, 0x00]).base64EncodedString()
+        let answer = """
+            {"id": "x", "steps": [
+              {"type": "user_input", "content": [{"type": "text", "text": "prompt"}]},
+              {"type": "model_output", "content": [
+                {"type": "text", "text": "[Intro] soft piano"},
+                {"type": "audio", "data": "\(mp3)"}]}]}
+            """
+        let audio = try LyriaMusic.audio(in: Data(answer.utf8))
+        XCTAssertEqual(audio.fileExtension, "mp3")
+        XCTAssertEqual(audio.data.count, 5)
+        XCTAssertEqual(LyriaMusic.fileExtension(of: Data("RIFF....".utf8), mimeType: nil), "wav")
+
+        let refused = #"{"steps": [{"type": "model_output", "content": [{"type": "text", "text": "Blocked"}]}]}"#
+        XCTAssertThrowsError(try LyriaMusic.audio(in: Data(refused.utf8))) { error in
+            XCTAssertTrue(error.localizedDescription.contains("Blocked"))
+        }
+        XCTAssertEqual(SoundLicense.lyria.badge, "AI")
+        XCTAssertTrue(SoundLicense.lyria.isGenerated)
+    }
+
     /// A 440 Hz sine wave as a 16-bit WAV.
     static func writeTone(to url: URL, seconds: Double) throws {
         let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1)!

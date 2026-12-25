@@ -273,22 +273,38 @@ private struct SoundSettingsForm: View {
             }
 
             Section("Made on this Mac") {
-                HStack {
-                    if generator.isDownloaded {
-                        Label("\(GeneratedSound.modelName) is on this Mac", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
-                        Spacer()
-                        Button("Remove model", role: .destructive) { Task { await generator.removeModel() } }
-                            .disabled(generator.isBusy)
-                    } else {
-                        Label("Not downloaded yet (3.5 GB)", systemImage: "arrow.down.circle")
-                            .foregroundStyle(.secondary)
+                ForEach(SoundKind.allCases) { kind in
+                    HStack {
+                        let name = "\(GeneratedSound.modelName) \(kind == .music ? "Music" : "SFX")"
+                        if generator.isDownloaded(kind) {
+                            Label("\(name) is on this Mac", systemImage: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                            Spacer()
+                            Button("Remove", role: .destructive) { Task { await generator.removeModel(kind) } }
+                                .disabled(generator.isBusy)
+                        } else {
+                            Label("\(name): not downloaded yet (3.5 GB)", systemImage: "arrow.down.circle")
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
-                Text("“Make this sound” in a scene’s sounds turns a few English words (“rain on a tin roof”, “door creak”) into a new sound effect with Stable Audio 3 Small by Stability AI, through MLX. It downloads once from Hugging Face and then needs no internet. Sounds are 3 to 20 seconds long; long ones repeat to the end of the scene.")
+                Text("“Make this sound” and “Make this music” in the sounds popover turn a few English words (“rain on a tin roof”, “calm piano lullaby”) into a new effect or music with Stable Audio 3 Small by Stability AI, through MLX. Each model downloads once from Hugging Face and then needs no internet. Long sounds and music repeat to the end.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Link("Stability AI Community License", destination: URL(string: "https://stability.ai/community-license-agreement")!)
+                    .font(.caption)
+            }
+
+            Section("Music from Lyria (paid)") {
+                Toggle("Offer Lyria in the Music tab", isOn: $sounds.useLyria)
+                Picker("Track", selection: $sounds.lyriaModel) {
+                    ForEach(LyriaMusic.Model.allCases) { Text("\($0.title) · \($0.priceText)").tag($0) }
+                }
+                .disabled(!sounds.useLyria)
+                Text("Google’s Lyria makes music in the cloud with the Gemini API key from Settings → Animation. Google charges per track (no free tier), and the app asks before every track. The words you type go to Google; the music has an inaudible SynthID watermark. It needs an API key with billing turned on.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Link("Lyria in the Gemini API", destination: URL(string: "https://ai.google.dev/gemini-api/docs/music-generation")!)
                     .font(.caption)
             }
 

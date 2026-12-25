@@ -212,7 +212,24 @@ public struct GrokVideoAnimator: SceneAnimator {
 
 // MARK: - Process
 
-enum ProcessRunner {
+public enum ProcessRunner {
+    /// Commands running right now (Wan, image models, installers), so quitting the app can stop them:
+    /// a child process outlives the app otherwise and keeps its memory (about 11 GB for Wan).
+    private static let running = RunningProcesses()
+
+    /// Stops every command this app started: asks politely, then kills what is still running after `grace` seconds.
+    /// Blocks for at most `grace` seconds; meant for the moment the app quits.
+    public static func terminateAll(grace: TimeInterval = 2) {
+        let processes = running.all
+        guard !processes.isEmpty else { return }
+        processes.forEach { if $0.isRunning { $0.terminate() } }
+        let deadline = Date().addingTimeInterval(grace)
+        while processes.contains(where: \.isRunning), Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        processes.forEach { if $0.isRunning { kill($0.processIdentifier, SIGKILL) } }
+    }
+
     /// Runs a command, streams its last output line to `status`, and kills it when the task is cancelled.
     static func run(_ executable: URL, arguments: [String], status: @escaping @Sendable (String) -> Void) async throws {
         let process = Process()
@@ -246,6 +263,7 @@ enum ProcessRunner {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 process.terminationHandler = { finished in
+                    running.remove(finished)
                     pipe.fileHandleForReading.readabilityHandler = nil
                     if finished.terminationStatus == 0 {
                         continuation.resume()
@@ -253,16 +271,46 @@ enum ProcessRunner {
                         continuation.resume(throwing: AnimationError.processFailed(finished.terminationStatus, log.text))
                     }
                 }
+                running.insert(process)
                 do {
                     try process.run()
                 } catch {
+                    running.remove(process)
                     process.terminationHandler = nil
                     continuation.resume(throwing: error)
                 }
             }
         } onCancel: {
-            if process.isRunning { process.terminate() }
+            guard process.isRunning else { return }
+            process.terminate()
+            // Python busy on the GPU can sit on SIGTERM; it must not keep its memory after a Stop.
+            DispatchQueue.global().asyncAfter(deadline: .now() + 5) {
+                if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            }
         }
+    }
+}
+
+private final class RunningProcesses: @unchecked Sendable {
+    private let lock = NSLock()
+    private var processes: [ObjectIdentifier: Process] = [:]
+
+    var all: [Process] {
+        lock.lock()
+        defer { lock.unlock() }
+        return Array(processes.values)
+    }
+
+    func insert(_ process: Process) {
+        lock.lock()
+        processes[ObjectIdentifier(process)] = process
+        lock.unlock()
+    }
+
+    func remove(_ process: Process) {
+        lock.lock()
+        processes[ObjectIdentifier(process)] = nil
+        lock.unlock()
     }
 }
 
